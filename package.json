@@ -1,0 +1,23 @@
+{
+  "name": "carnetclublospinos",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "generate-pwa-icons": "node scripts/generate-pwa-icons.js"
+  },
+  "dependencies": {
+    "firebase": "^12.10.0",
+    "vue": "^3.5.25",
+    "vuefire": "^3.2.2"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.2",
+    "sharp": "^0.34.5",
+    "vite": "^7.3.1",
+    "vite-plugin-pwa": "^1.2.0"
+  }
+}
