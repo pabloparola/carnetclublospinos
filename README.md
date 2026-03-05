@@ -14,20 +14,22 @@
 
 1. Copia el archivo `.env.example` a `.env.local` (en la raíz del proyecto).
 2. Rellena cada variable con el valor correspondiente del `firebaseConfig`:
-   - `VITE_FIREBASE_API_KEY` → `apiKey`
-   - `VITE_FIREBASE_AUTH_DOMAIN` → `authDomain`
-   - `VITE_FIREBASE_PROJECT_ID` → `projectId`
-   - `VITE_FIREBASE_STORAGE_BUCKET` → `storageBucket`
-   - `VITE_FIREBASE_MESSAGING_SENDER_ID` → `messagingSenderId`
-   - `VITE_FIREBASE_APP_ID` → `appId`
-3. La app usa esas variables en `src/firebase.js` para conectar; desde cualquier componente importa `db`:  
-   `import { db } from '@/firebase'` y usa la API de Firestore.
+  - `VITE_FIREBASE_API_KEY` → `apiKey`
+  - `VITE_FIREBASE_AUTH_DOMAIN` → `authDomain`
+  - `VITE_FIREBASE_PROJECT_ID` → `projectId`
+  - `VITE_FIREBASE_STORAGE_BUCKET` → `storageBucket`
+  - `VITE_FIREBASE_MESSAGING_SENDER_ID` → `messagingSenderId`
+  - `VITE_FIREBASE_APP_ID` → `appId`
+3. La app usa esas variables en `src/firebase.js` para conectar; desde cualquier componente importa `db`:
+  `import { db } from '@/firebase'` y usa la API de Firestore.
 
 ---
 
 Este documento proporciona las especificaciones técnicas y funcionales para el desarrollo de la aplicación de Carnet Digital del club, diseñada para ser una PWA (Progressive Web App) integrada con Firebase.
 Proyecto: Sistema de Gestión y Carnetización Digital
+
 1. Stack Tecnológico Sugerido
+
 Frontend: Vue.js (Elegido por compatibilidad con PWAs y facilidad de integración con Firebase) [Conversación previa].
 Backend as a Service: Firebase (Firestore Database, Firebase Auth, Firebase Storage).
 Formato: PWA (Debe permitir instalación en móviles y acceso offline básico para mostrar el carnet).
@@ -81,3 +83,54 @@ Módulo de Gestión (Web): Administración central de socios, aprobación de fot
 Si el DNI no existe en el sistema, se permite el registro.
 Si el DNI existe, se solicita password para ingresar al perfil.
 La verificación de Email es obligatoria tras la creación del usuario.
+
+Para construir la aplicación de carnet digital utilizando **Vue.js**, te sugiero una arquitectura **modular y basada en servicios**, optimizada para funcionar como una **PWA (Progressive Web App)** y sincronizada con **Firebase**.
+
+Dada la complejidad del sistema (que incluye registro de socios, validación de fotos, cobro de cuotas y toma de asistencia), esta es la estructura recomendada:
+
+**1. Arquitectura de Carpetas por Funcionalidad (Feature-based)**
+
+En lugar de agrupar solo por tipo de archivo, agrupa por los módulos definidos en los requisitos:
+
+- **Module-Socio:** Gestión del perfil, carga de foto y visualización del carnet con QR dinámico.
+- **Module-Manager:** Interfaz para la toma de lista por deporte y categoría.
+- **Module-Admin/Gestion:** Panel para la aprobación de fotos y administración de cuotas.
+
+**2. Capa de Servicios (Firebase Integration)**
+
+No mezcles la lógica de Firebase dentro de tus componentes. Crea una capa de **Servicios** que maneje:
+
+- **Auth Service:** Registro con DNI y validación de correo.
+- **Firestore Service:** Para las colecciones de `SOCIOS`, `CUOTAS` y `ASISTENCIA`. Es vital usar *listeners* en tiempo real para que el carnet refleje el estado de pago de la cuota al instante.
+- **Storage Service:** Específico para la subida de la `Foto` y la gestión de la `FotoAprobada` tras la validación del administrador.
+
+**3. Gestión de Estado (Pinia / Vuex)**
+
+Utiliza un almacén de estado global para centralizar la información que cruza toda la app:
+
+- **User Store:** Almacena los datos del socio logueado y su `ActividadID` (Rugby, Hockey, etc.).
+- **UI Store:** Maneja el estado del carnet (si debe mostrarse o no según la existencia de la `FotoAprobada`).
+- **Asistencia Store:** Para que el manager pueda filtrar rápidamente por **Deporte** y **Categoría** (ej. M10 o Séptima) antes de cargar los presentes.
+
+**4. Componentes Reutilizables Clave**
+
+- **Componente Carnet:** Debe ser un componente aislado que reciba la `FotoAprobada` y genere el **QR dinámico**. Este componente debe estar optimizado para el acceso *offline* de la PWA.
+- **Componente ListaAsistencia:** Un cuadro por jugador con foto y checkbox de presente, ordenado alfabéticamente como pide el requisito del manager.
+
+**5. Lógica de Categorización Centralizada**
+
+Te conviene crear una **utilidad (Utility Class/Composable)** que contenga las reglas de negocio para clasificar a los socios según su nacimiento:
+
+- **Rugby:** Lógica para separar Infantiles (hasta M14), Juveniles y Plantel Superior.
+- **Hockey:** Lógica para divisiones cada 2 años (Décima a Mayores).
+
+**6. Configuración PWA (Vite PWA Plugin)**
+
+Es fundamental para cumplir con el requisito de que el carnet sea accesible "con o sin conexión a internet". Debes configurar el *Service Worker* para cachear:
+
+1. La última versión del **QR dinámico**.
+2. La `FotoAprobada` del socio.
+3. Los datos básicos del perfil para que la identificación funcione en áreas con mala señal (como campos de juego).
+
+Esta arquitectura te permitirá escalar fácilmente desde la app básica del socio hasta el complejo sistema de gestión de cuotas y cobros que requiere el club
+

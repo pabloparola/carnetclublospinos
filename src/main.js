@@ -1,9 +1,23 @@
+import '@fontsource/geist/400.css'
+import '@fontsource/geist/500.css'
+import '@fontsource/geist/600.css'
+import '@fontsource/geist/700.css'
 import { createApp } from 'vue'
 import { VueFire } from 'vuefire'
-import './style.css'
 import App from './App.vue'
-import { firebaseApp } from './firebase'
+import './style.css'
 
 const app = createApp(App)
-app.use(VueFire, { firebaseApp })
-app.mount('#app')
+
+function mountApp() {
+  app.mount('#app')
+}
+
+import('./firebase.js')
+  .then(({ firebaseApp }) => {
+    if (firebaseApp) app.use(VueFire, { firebaseApp })
+  })
+  .catch((e) => {
+    console.warn('Firebase no configurado:', e?.message || e)
+  })
+  .finally(mountApp)
