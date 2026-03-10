@@ -9,6 +9,7 @@ const navLinks = [
   { href: '#inicio', label: 'Inicio' },
   { href: '#deportes', label: 'Deportes' },
   { href: '#club', label: 'El Club' },
+  { href: '#historia', label: 'Historia' },
   { href: '#beneficios', label: 'Beneficios' },
   { href: '#contacto', label: 'Contacto' },
 ]
