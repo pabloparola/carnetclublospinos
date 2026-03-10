@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "generate-pwa-icons": "node scripts/generate-pwa-icons.js"
+    "generate-pwa-icons": "node scripts/generate-pwa-icons.js",
+    "deploy": "npm run build && firebase deploy --only hosting",
+    "seed": "node scripts/seed.js"
   },
   "dependencies": {
     "@fontsource/geist": "^5.2.8",
@@ -17,17 +19,20 @@
     "geist": "^1.7.0",
     "lucide-vue": "^0.517.0",
     "lucide-vue-next": "^0.577.0",
+    "qrcode.vue": "^3.5.0",
     "radix-vue": "^1.9.17",
     "reka-ui": "^2.9.0",
     "tailwind-merge": "^3.5.0",
     "tailwind-variants": "^3.2.2",
     "vue": "^3.5.25",
+    "vue-router": "^4.4.5",
     "vuefire": "^3.2.2"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.2.1",
     "@vitejs/plugin-vue": "^6.0.2",
     "autoprefixer": "^10.4.27",
+    "dotenv": "^16.4.5",
     "postcss": "^8.5.8",
     "sharp": "^0.34.5",
     "tailwindcss": "^4.2.1",

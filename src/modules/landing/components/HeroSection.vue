@@ -1,4 +1,6 @@
 <script setup>
+import { RouterLink } from 'vue-router'
+
 const stats = [
   { value: '73+', label: 'Años de historia' },
   { value: '300+', label: 'Socios activos' },
@@ -30,7 +32,7 @@ const stats = [
       </p>
 
       <div class="hero-buttons">
-        <a href="#registro" class="hero-btn-primary">Hacete Socio</a>
+        <RouterLink to="/registro" class="hero-btn-primary">Hacete Socio</RouterLink>
         <a href="#deportes" class="hero-btn-outline">Conoce Nuestros Deportes</a>
       </div>
 

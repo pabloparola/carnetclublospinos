@@ -1,5 +1,6 @@
 <script setup>
 import { ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import { Menu, X } from 'lucide-vue-next'
 
 const mobileOpen = ref(false)
@@ -44,8 +45,8 @@ function closeMobile() {
 
       <!-- Auth Buttons -->
       <div class="navbar-auth">
-        <a href="#ingreso" class="navbar-btn-outline">Ingreso</a>
-        <a href="#registro" class="navbar-btn-primary">Registro</a>
+        <RouterLink to="/ingreso" class="navbar-btn-outline">Ingreso</RouterLink>
+        <RouterLink to="/registro" class="navbar-btn-primary">Registro</RouterLink>
       </div>
 
       <!-- Mobile Toggle -->
@@ -69,12 +70,20 @@ function closeMobile() {
           </a>
         </li>
         <li class="navbar-mobile-buttons">
-          <a href="#ingreso" class="navbar-btn-outline navbar-btn-block" @click="closeMobile">
+          <RouterLink
+            to="/ingreso"
+            class="navbar-btn-outline navbar-btn-block"
+            @click="closeMobile"
+          >
             Ingreso
-          </a>
-          <a href="#registro" class="navbar-btn-primary navbar-btn-block" @click="closeMobile">
+          </RouterLink>
+          <RouterLink
+            to="/registro"
+            class="navbar-btn-primary navbar-btn-block"
+            @click="closeMobile"
+          >
             Registro
-          </a>
+          </RouterLink>
         </li>
       </ul>
     </div>

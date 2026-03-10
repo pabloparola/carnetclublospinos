@@ -6,10 +6,12 @@ import { createApp } from 'vue'
 import { VueFire } from 'vuefire'
 import App from './App.vue'
 import './style.css'
+import { router } from './router/index.js'
 
 const app = createApp(App)
 
 function mountApp() {
+  app.use(router)
   app.mount('#app')
 }
 
