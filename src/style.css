@@ -41,6 +41,36 @@
   --sidebar-ring: oklch(0.62 0.19 155);
 }
 
+:root.light {
+  --background: oklch(0.985 0.003 160);
+  --foreground: oklch(0.16 0.01 160);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.16 0.01 160);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.16 0.01 160);
+  --primary: oklch(0.45 0.16 155);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.93 0.006 160);
+  --secondary-foreground: oklch(0.2 0.01 160);
+  --muted: oklch(0.94 0.005 160);
+  --muted-foreground: oklch(0.42 0.01 160);
+  --accent: oklch(0.45 0.16 155);
+  --accent-foreground: oklch(0.99 0 0);
+  --destructive: oklch(0.54 0.22 27.325);
+  --destructive-foreground: oklch(0.99 0 0);
+  --border: oklch(0.87 0.008 160);
+  --input: oklch(0.87 0.008 160);
+  --ring: oklch(0.45 0.16 155);
+  --sidebar: oklch(0.97 0.004 160);
+  --sidebar-foreground: oklch(0.16 0.01 160);
+  --sidebar-primary: oklch(0.45 0.16 155);
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --sidebar-accent: oklch(0.93 0.006 160);
+  --sidebar-accent-foreground: oklch(0.2 0.01 160);
+  --sidebar-border: oklch(0.87 0.008 160);
+  --sidebar-ring: oklch(0.45 0.16 155);
+}
+
 @theme inline {
   --font-sans: var(--font-inter), 'Inter', sans-serif;
   --font-mono: 'Geist Mono', 'Geist Mono Fallback';

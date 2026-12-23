@@ -7,6 +7,9 @@ import { VueFire } from 'vuefire'
 import App from './App.vue'
 import './style.css'
 import { router } from './router/index.js'
+import { initTheme } from './composables/useTheme.js'
+
+initTheme()
 
 const app = createApp(App)
 

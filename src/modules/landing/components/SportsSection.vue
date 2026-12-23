@@ -156,8 +156,7 @@ const sports = [
 .sports-card-image-overlay {
   position: absolute;
   inset: 0;
-  background: var(--background);
-  opacity: 0.5;
+  background: linear-gradient(to top, rgba(10, 20, 14, 0.8), rgba(10, 20, 14, 0.2));
 }
 
 .sports-card-title {
@@ -169,7 +168,7 @@ const sports = [
   font-size: 2.25rem;
   font-weight: 700;
   text-transform: uppercase;
-  color: var(--foreground);
+  color: #f8fafc;
 }
 
 .sports-card-body {

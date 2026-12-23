@@ -35,8 +35,8 @@ export class Socio {
     this.id = id
     this.codigo = codigo
 
-    this.nombre = nombre
-    this.apellido = apellido
+    this.nombre = String(nombre || '').trim().toUpperCase()
+    this.apellido = String(apellido || '').trim().toUpperCase()
     this.dni = dni
     this.nacimiento = nacimiento
 

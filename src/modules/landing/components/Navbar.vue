@@ -1,9 +1,11 @@
 <script setup>
 import { ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { Menu, X } from 'lucide-vue-next'
+import { Menu, Moon, Sun, X } from 'lucide-vue-next'
+import { useTheme } from '@/composables/useTheme'
 
 const mobileOpen = ref(false)
+const { isDark, toggleTheme } = useTheme()
 
 const navLinks = [
   { href: '#inicio', label: 'Inicio' },
@@ -46,20 +48,42 @@ function closeMobile() {
 
       <!-- Auth Buttons -->
       <div class="navbar-auth">
+        <button
+          type="button"
+          class="navbar-theme-btn"
+          :aria-label="isDark ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'"
+          :title="isDark ? 'Tema claro' : 'Tema oscuro'"
+          @click="toggleTheme"
+        >
+          <Sun v-if="isDark" :size="18" />
+          <Moon v-else :size="18" />
+        </button>
         <RouterLink to="/ingreso" class="navbar-btn-outline">Ingreso</RouterLink>
         <RouterLink to="/registro" class="navbar-btn-primary">Registro</RouterLink>
       </div>
 
       <!-- Mobile Toggle -->
-      <button
-        type="button"
-        class="navbar-mobile-toggle"
-        :aria-label="mobileOpen ? 'Cerrar menu' : 'Abrir menu'"
-        @click="mobileOpen = !mobileOpen"
-      >
-        <X v-if="mobileOpen" :size="20" />
-        <Menu v-else :size="20" />
-      </button>
+      <div class="navbar-mobile-actions">
+        <button
+          type="button"
+          class="navbar-theme-btn"
+          :aria-label="isDark ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'"
+          :title="isDark ? 'Tema claro' : 'Tema oscuro'"
+          @click="toggleTheme"
+        >
+          <Sun v-if="isDark" :size="18" />
+          <Moon v-else :size="18" />
+        </button>
+        <button
+          type="button"
+          class="navbar-mobile-toggle"
+          :aria-label="mobileOpen ? 'Cerrar menu' : 'Abrir menu'"
+          @click="mobileOpen = !mobileOpen"
+        >
+          <X v-if="mobileOpen" :size="20" />
+          <Menu v-else :size="20" />
+        </button>
+      </div>
     </nav>
 
     <!-- Mobile Menu -->
@@ -148,7 +172,7 @@ function closeMobile() {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #fff;
+  color: var(--foreground);
   line-height: 1.15;
   margin: 0;
 }
@@ -251,13 +275,37 @@ function closeMobile() {
   min-height: 2rem;
   background: none;
   border: none;
-  color: #fff;
+  color: var(--foreground);
   cursor: pointer;
 }
+
+.navbar-mobile-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
 @media (min-width: 1024px) {
-  .navbar-mobile-toggle {
+  .navbar-mobile-actions {
     display: none;
   }
+}
+
+.navbar-theme-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.4rem;
+  border-radius: 0.375rem;
+  border: 1px solid var(--border);
+  background-color: transparent;
+  color: var(--foreground);
+  cursor: pointer;
+  transition: background-color 0.2s, border-color 0.2s;
+}
+
+.navbar-theme-btn:hover {
+  background-color: var(--secondary);
 }
 
 .navbar-mobile {

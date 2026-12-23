@@ -114,7 +114,7 @@ const stats = [
   font-weight: 700;
   letter-spacing: -0.025em;
   text-transform: uppercase;
-  color: var(--foreground);
+  color: #f8fafc;
   text-wrap: balance;
 }
 @media (min-width: 768px) {
@@ -136,7 +136,7 @@ const stats = [
   font-family: 'Inter', system-ui, sans-serif;
   font-size: 1.125rem;
   line-height: 1.625;
-  color: var(--muted-foreground);
+  color: #cbd5e1;
 }
 @media (min-width: 768px) {
   .hero-desc {
@@ -186,15 +186,16 @@ const stats = [
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--foreground);
+  color: #f8fafc;
   text-decoration: none;
-  border: 1px solid var(--border);
+  background-color: rgba(15, 23, 42, 0.25);
+  border: 1px solid rgba(248, 250, 252, 0.45);
   border-radius: 0.375rem;
-  transition: border-color 0.2s, color 0.2s;
+  transition: border-color 0.2s, color 0.2s, background-color 0.2s;
 }
 .hero-btn-outline:hover {
-  border-color: var(--primary);
-  color: var(--primary);
+  border-color: #4ade80;
+  color: #4ade80;
 }
 
 .hero-stats {
@@ -217,7 +218,7 @@ const stats = [
   font-family: 'Geist', system-ui, sans-serif;
   font-size: 1.875rem;
   font-weight: 700;
-  color: var(--primary);
+  color: #4ade80;
 }
 @media (min-width: 768px) {
   .hero-stat-value {
@@ -231,7 +232,7 @@ const stats = [
   font-size: 0.75rem;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--muted-foreground);
+  color: #cbd5e1;
 }
 
 .hero-scroll {

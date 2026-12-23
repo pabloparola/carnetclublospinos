@@ -12,10 +12,12 @@ import {
   Sparkles,
   AlertCircle,
   RefreshCw,
-  Mail
+  Mail,
+  Pencil,
+  Trash2,
+  X
 } from 'lucide-vue-next'
-import { AdminSocioService } from '../services/AdminSocioService'
-import { RegistroSocioService } from '@/modules/carnet/services/RegistroSocioService'
+import { AdminSocioService, INITIAL_SOCIO_NUMBER } from '../services/AdminSocioService'
 
 const currentUser = ref(auth.currentUser)
 const loading = ref(true)
@@ -24,9 +26,22 @@ const errorMessage = ref('')
 const successMessage = ref('')
 
 const socios = ref([])
+const siguienteNumero = ref(INITIAL_SOCIO_NUMBER)
 const activeTab = ref('pendientes') // 'pendientes' | 'fotos' | 'activos' | 'todos'
 const searchQuery = ref('')
 const codigoInputs = ref({})
+const editingSocio = ref(null)
+const editForm = ref({
+  nombre: '',
+  apellido: '',
+  dni: '',
+  nacimiento: '',
+  mail: '',
+  telefono: '',
+  actividadId: '',
+  codigo: '',
+  estado: 'pendiente_aprobacion'
+})
 
 const filteredSocios = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
@@ -61,9 +76,11 @@ async function loadSocios() {
     }
     const list = await AdminSocioService.listSocios()
     socios.value = list
+    const nextNum = await AdminSocioService.getSiguienteNumero(list)
+    siguienteNumero.value = nextNum
     for (const s of list) {
-      if (!(s.id in codigoInputs.value)) {
-        codigoInputs.value[s.id] = s.codigo || RegistroSocioService.generateCodigoFromDni(s.dni)
+      if (!(s.id in codigoInputs.value) || !s.codigo) {
+        codigoInputs.value[s.id] = s.codigo || String(nextNum)
       }
     }
   } catch (err) {
@@ -73,8 +90,10 @@ async function loadSocios() {
   }
 }
 
-function sugerirCodigo(socio) {
-  codigoInputs.value[socio.id] = RegistroSocioService.generateCodigoFromDni(socio.dni)
+async function sugerirCodigo(socio) {
+  const nextNum = await AdminSocioService.getSiguienteNumero(socios.value)
+  siguienteNumero.value = nextNum
+  codigoInputs.value[socio.id] = String(nextNum)
 }
 
 async function onAprobar(socio) {
@@ -86,7 +105,14 @@ async function onAprobar(socio) {
     const updated = await AdminSocioService.aprobarRegistro(socio.id, codigo)
     const idx = socios.value.findIndex((x) => x.id === socio.id)
     if (idx !== -1) socios.value[idx] = updated
-    successMessage.value = `Socio ${updated.nombre} ${updated.apellido} aprobado con código ${updated.codigo}.`
+    const nextNum = await AdminSocioService.getSiguienteNumero(socios.value)
+    siguienteNumero.value = nextNum
+    for (const s of socios.value) {
+      if (!s.codigo && s.id !== socio.id) {
+        codigoInputs.value[s.id] = String(nextNum)
+      }
+    }
+    successMessage.value = `Socio ${updated.nombre} ${updated.apellido} aprobado con número ${updated.codigo}. Próximo sugerido: ${nextNum}.`
   } catch (err) {
     errorMessage.value = err.message || 'No se pudo aprobar el socio.'
   } finally {
@@ -146,6 +172,66 @@ async function onRechazarFoto(socio) {
   }
 }
 
+function abrirEdicion(socio) {
+  editingSocio.value = socio
+  editForm.value = {
+    nombre: socio.nombre || '',
+    apellido: socio.apellido || '',
+    dni: socio.dni || '',
+    nacimiento: socio.nacimiento || '',
+    mail: socio.mail || '',
+    telefono: socio.telefono || '',
+    actividadId: socio.actividadId || '',
+    codigo: socio.codigo || '',
+    estado: socio.estado || 'pendiente_aprobacion'
+  }
+}
+
+function cerrarEdicion() {
+  editingSocio.value = null
+}
+
+async function onGuardarEdicion() {
+  if (!editingSocio.value) return
+  errorMessage.value = ''
+  successMessage.value = ''
+  busyId.value = editingSocio.value.id
+  try {
+    const updated = await AdminSocioService.actualizarSocio(editingSocio.value.id, editForm.value)
+    const idx = socios.value.findIndex((x) => x.id === updated.id)
+    if (idx !== -1) socios.value[idx] = updated
+    codigoInputs.value[updated.id] = updated.codigo || String(siguienteNumero.value)
+    siguienteNumero.value = await AdminSocioService.getSiguienteNumero(socios.value)
+    successMessage.value = `Datos de ${updated.nombre} ${updated.apellido} actualizados correctamente.`
+    cerrarEdicion()
+  } catch (err) {
+    errorMessage.value = err.message || 'No se pudieron guardar los cambios.'
+  } finally {
+    busyId.value = null
+  }
+}
+
+async function onEliminarSocio(socio) {
+  const confirmado = window.confirm(
+    `¿Seguro que querés eliminar al socio ${socio.nombre} ${socio.apellido} (DNI ${socio.dni || '—'})? Esta acción no se puede deshacer.`
+  )
+  if (!confirmado) return
+  errorMessage.value = ''
+  successMessage.value = ''
+  busyId.value = socio.id
+  try {
+    await AdminSocioService.eliminarSocio(socio.id)
+    socios.value = socios.value.filter((x) => x.id !== socio.id)
+    delete codigoInputs.value[socio.id]
+    siguienteNumero.value = await AdminSocioService.getSiguienteNumero(socios.value)
+    successMessage.value = `Socio ${socio.nombre} ${socio.apellido} eliminado.`
+  } catch (err) {
+    errorMessage.value = err.message || 'No se pudo eliminar el socio.'
+  } finally {
+    busyId.value = null
+  }
+}
+
 onMounted(() => {
   onAuthStateChanged(auth, (user) => {
     currentUser.value = user
@@ -170,11 +256,14 @@ onMounted(() => {
               Aprobación de Socios y Fotos
             </h1>
             <p class="text-sm text-slate-600">
-              Asigná el código único de socio para habilitar el carnet digital y revisá las fotos cargadas.
+              Asigná el número único de socio (desde {{ INITIAL_SOCIO_NUMBER }}) para habilitar el carnet digital y revisá las fotos cargadas.
             </p>
           </div>
         </div>
-        <div class="flex flex-wrap gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900">
+            Próximo N°: {{ siguienteNumero }}
+          </span>
           <button
             type="button"
             class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
@@ -355,19 +444,19 @@ onMounted(() => {
             <!-- Aprobación de registración -->
             <div class="space-y-2 border-t border-slate-100 pt-3">
               <label class="block text-xs font-semibold text-slate-700">
-                Código único de socio
+                Número de socio
               </label>
               <div class="flex gap-2">
                 <input
                   v-model="codigoInputs[socio.id]"
                   type="text"
-                  placeholder="Ej: SOC-35123456"
+                  :placeholder="`Ej: ${siguienteNumero}`"
                   class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
                 />
                 <button
                   type="button"
                   class="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                  title="Sugerir código desde DNI"
+                  title="Sugerir siguiente número de socio"
                   @click="sugerirCodigo(socio)"
                 >
                   <Sparkles class="h-3.5 w-3.5" />
@@ -394,9 +483,154 @@ onMounted(() => {
                   <XCircle class="h-4 w-4" />
                   Rechazar
                 </button>
+                <button
+                  type="button"
+                  :disabled="busyId === socio.id"
+                  class="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                  title="Editar socio"
+                  @click="abrirEdicion(socio)"
+                >
+                  <Pencil class="h-3.5 w-3.5" />
+                  Editar
+                </button>
+                <button
+                  type="button"
+                  :disabled="busyId === socio.id"
+                  class="inline-flex items-center justify-center gap-1 rounded-lg border border-red-300 bg-white px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
+                  title="Eliminar socio"
+                  @click="onEliminarSocio(socio)"
+                >
+                  <Trash2 class="h-3.5 w-3.5" />
+                  Eliminar
+                </button>
               </div>
             </div>
           </article>
+        </div>
+      </div>
+
+      <!-- Modal de edición de socio -->
+      <div
+        v-if="editingSocio"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      >
+        <div class="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+          <div class="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+            <h2 class="text-lg font-bold text-slate-900">
+              Editar socio
+            </h2>
+            <button
+              type="button"
+              class="rounded-lg p-1 text-slate-500 hover:bg-slate-100"
+              @click="cerrarEdicion"
+            >
+              <X class="h-5 w-5" />
+            </button>
+          </div>
+
+          <form class="space-y-3" @submit.prevent="onGuardarEdicion">
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label class="mb-1 block text-xs font-semibold text-slate-700">Nombre *</label>
+                <input
+                  v-model="editForm.nombre"
+                  type="text"
+                  required
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs font-semibold text-slate-700">Apellido</label>
+                <input
+                  v-model="editForm.apellido"
+                  type="text"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs font-semibold text-slate-700">DNI</label>
+                <input
+                  v-model="editForm.dni"
+                  type="text"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs font-semibold text-slate-700">Nacimiento</label>
+                <input
+                  v-model="editForm.nacimiento"
+                  type="date"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs font-semibold text-slate-700">Email</label>
+                <input
+                  v-model="editForm.mail"
+                  type="email"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs font-semibold text-slate-700">Teléfono</label>
+                <input
+                  v-model="editForm.telefono"
+                  type="text"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs font-semibold text-slate-700">Actividad</label>
+                <select
+                  v-model="editForm.actividadId"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+                >
+                  <option value="">Sin especificar</option>
+                  <option value="RUGBY">Rugby</option>
+                  <option value="HOCKEY">Hockey</option>
+                  <option value="ACTIVO">Socio Activo</option>
+                  <option value="ADHERENTE">Socio Adherente</option>
+                </select>
+              </div>
+              <div>
+                <label class="mb-1 block text-xs font-semibold text-slate-700">Número de socio</label>
+                <input
+                  v-model="editForm.codigo"
+                  type="text"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label class="mb-1 block text-xs font-semibold text-slate-700">Estado</label>
+              <select
+                v-model="editForm.estado"
+                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+              >
+                <option value="pendiente_aprobacion">pendiente_aprobacion</option>
+                <option value="activo">activo</option>
+                <option value="rechazado">rechazado</option>
+              </select>
+            </div>
+
+            <div class="flex justify-end gap-2 border-t border-slate-100 pt-4">
+              <button
+                type="button"
+                class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                @click="cerrarEdicion"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                :disabled="busyId === editingSocio.id"
+                class="rounded-lg bg-emerald-800 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-60"
+              >
+                {{ busyId === editingSocio.id ? 'Guardando...' : 'Guardar cambios' }}
+              </button>
+            </div>
+          </form>
         </div>
       </div>
     </div>

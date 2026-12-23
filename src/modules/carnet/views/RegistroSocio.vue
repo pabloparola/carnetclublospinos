@@ -1,7 +1,11 @@
 <script setup>
 import { ref } from 'vue'
 import { RouterLink } from 'vue-router'
+import { Moon, Sun } from 'lucide-vue-next'
 import { RegistroSocioService } from '../services/RegistroSocioService'
+import { useTheme } from '@/composables/useTheme'
+
+const { isDark, toggleTheme } = useTheme()
 
 const form = ref({
   nombre: '',
@@ -28,8 +32,8 @@ async function onSubmit() {
     return
   }
 
-  if (!form.value.nombre || form.value.nombre.length < 10) {
-    errorMessage.value = 'El nombre debe tener al menos 10 caracteres.'
+  if (!form.value.nombre || !form.value.nombre.trim()) {
+    errorMessage.value = 'El nombre es obligatorio.'
     return
   }
 
@@ -71,6 +75,19 @@ async function onSubmit() {
 <template>
   <section id="registro" class="registro-section">
     <div class="registro-container">
+      <div class="registro-topbar">
+        <button
+          type="button"
+          class="registro-theme-btn"
+          :aria-label="isDark ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'"
+          :title="isDark ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'"
+          @click="toggleTheme"
+        >
+          <Sun v-if="isDark" :size="16" />
+          <Moon v-else :size="16" />
+          <span>{{ isDark ? 'Tema claro' : 'Tema oscuro' }}</span>
+        </button>
+      </div>
       <div class="registro-header">
         <div class="registro-logo-wrap">
           <img
@@ -90,15 +107,14 @@ async function onSubmit() {
         <form class="registro-form" @submit.prevent="onSubmit">
           <div class="registro-grid">
             <div class="registro-field">
-              <label for="nombre" class="registro-label-sm">Nombre completo</label>
+              <label for="nombre" class="registro-label-sm">Nombre</label>
               <input
                 id="nombre"
                 v-model="form.nombre"
                 type="text"
                 required
-                minlength="10"
                 class="registro-input"
-                placeholder="Ej: Juan Ignacio Pérez"
+                placeholder="Ej: Juan"
               />
             </div>
 
@@ -236,6 +252,31 @@ async function onSubmit() {
   margin-right: auto;
   padding-left: 1.5rem;
   padding-right: 1.5rem;
+}
+
+.registro-topbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 0.75rem;
+}
+
+.registro-theme-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.75rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border);
+  background-color: var(--card);
+  color: var(--foreground);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.2s, border-color 0.2s;
+}
+
+.registro-theme-btn:hover {
+  background-color: var(--secondary);
 }
 
 .registro-header {
