@@ -5,6 +5,7 @@ import {
 } from 'firebase/auth'
 import { Socio } from '../models/Socio'
 import { SocioService } from './SocioService'
+import { MailService } from '@/services/mail/MailService'
 import { collection, getDocs, query, where } from 'firebase/firestore'
 import { db } from '@/firebase'
 
@@ -97,6 +98,14 @@ export class RegistroSocioService {
     })
 
     const created = await SocioService.create(socio)
+
+    // 4) Encolar correo de bienvenida desde template editable en Firestore
+    try {
+      await MailService.sendRegistroSocioEmail(created)
+    } catch (e) {
+      console.warn('No se pudo encolar el email de bienvenida desde template', e)
+    }
+
     return { user, socio: created }
   }
 }

@@ -28,3 +28,5 @@ LandingEjemplo
 *.njsproj
 *.sln
 *.sw?
+# Local AI runtime state
+.atl/

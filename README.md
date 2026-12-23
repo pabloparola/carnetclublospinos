@@ -133,4 +133,3 @@ Es fundamental para cumplir con el requisito de que el carnet sea accesible "con
 3. Los datos básicos del perfil para que la identificación funcione en áreas con mala señal (como campos de juego).
 
 Esta arquitectura te permitirá escalar fácilmente desde la app básica del socio hasta el complejo sistema de gestión de cuotas y cobros que requiere el club
-

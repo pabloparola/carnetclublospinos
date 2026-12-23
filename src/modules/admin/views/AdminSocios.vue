@@ -1,0 +1,404 @@
+<script setup>
+import { computed, onMounted, ref } from 'vue'
+import { RouterLink } from 'vue-router'
+import { onAuthStateChanged } from 'firebase/auth'
+import { auth } from '@/firebase'
+import {
+  Users,
+  CheckCircle2,
+  XCircle,
+  Camera,
+  Search,
+  Sparkles,
+  AlertCircle,
+  RefreshCw,
+  Mail
+} from 'lucide-vue-next'
+import { AdminSocioService } from '../services/AdminSocioService'
+import { RegistroSocioService } from '@/modules/carnet/services/RegistroSocioService'
+
+const currentUser = ref(auth.currentUser)
+const loading = ref(true)
+const busyId = ref(null)
+const errorMessage = ref('')
+const successMessage = ref('')
+
+const socios = ref([])
+const activeTab = ref('pendientes') // 'pendientes' | 'fotos' | 'activos' | 'todos'
+const searchQuery = ref('')
+const codigoInputs = ref({})
+
+const filteredSocios = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  return socios.value
+    .filter((s) => {
+      if (activeTab.value === 'pendientes') return s.estado === 'pendiente_aprobacion'
+      if (activeTab.value === 'fotos') return Boolean(s.foto && s.foto !== s.fotoAprobada)
+      if (activeTab.value === 'activos') return s.estado === 'activo'
+      return true
+    })
+    .filter((s) => {
+      if (!q) return true
+      const text = `${s.nombre} ${s.apellido} ${s.dni} ${s.mail} ${s.codigo}`.toLowerCase()
+      return text.includes(q)
+    })
+})
+
+const counts = computed(() => ({
+  pendientes: socios.value.filter((s) => s.estado === 'pendiente_aprobacion').length,
+  fotos: socios.value.filter((s) => Boolean(s.foto && s.foto !== s.fotoAprobada)).length,
+  activos: socios.value.filter((s) => s.estado === 'activo').length,
+  todos: socios.value.length
+}))
+
+async function loadSocios() {
+  loading.value = true
+  errorMessage.value = ''
+  try {
+    if (!auth.currentUser) {
+      socios.value = []
+      return
+    }
+    const list = await AdminSocioService.listSocios()
+    socios.value = list
+    for (const s of list) {
+      if (!(s.id in codigoInputs.value)) {
+        codigoInputs.value[s.id] = s.codigo || RegistroSocioService.generateCodigoFromDni(s.dni)
+      }
+    }
+  } catch (err) {
+    errorMessage.value = err.message || 'No se pudieron cargar los socios.'
+  } finally {
+    loading.value = false
+  }
+}
+
+function sugerirCodigo(socio) {
+  codigoInputs.value[socio.id] = RegistroSocioService.generateCodigoFromDni(socio.dni)
+}
+
+async function onAprobar(socio) {
+  errorMessage.value = ''
+  successMessage.value = ''
+  busyId.value = socio.id
+  try {
+    const codigo = codigoInputs.value[socio.id]
+    const updated = await AdminSocioService.aprobarRegistro(socio.id, codigo)
+    const idx = socios.value.findIndex((x) => x.id === socio.id)
+    if (idx !== -1) socios.value[idx] = updated
+    successMessage.value = `Socio ${updated.nombre} ${updated.apellido} aprobado con código ${updated.codigo}.`
+  } catch (err) {
+    errorMessage.value = err.message || 'No se pudo aprobar el socio.'
+  } finally {
+    busyId.value = null
+  }
+}
+
+async function onRechazar(socio) {
+  const motivo = window.prompt(`Motivo del rechazo para ${socio.nombre} ${socio.apellido} (opcional):`, '')
+  if (motivo === null) return
+  errorMessage.value = ''
+  successMessage.value = ''
+  busyId.value = socio.id
+  try {
+    const updated = await AdminSocioService.rechazarRegistro(socio.id, motivo)
+    const idx = socios.value.findIndex((x) => x.id === socio.id)
+    if (idx !== -1) socios.value[idx] = updated
+    successMessage.value = `Registración de ${updated.nombre} ${updated.apellido} marcada como rechazada.`
+  } catch (err) {
+    errorMessage.value = err.message || 'No se pudo rechazar la registración.'
+  } finally {
+    busyId.value = null
+  }
+}
+
+async function onAprobarFoto(socio) {
+  errorMessage.value = ''
+  successMessage.value = ''
+  busyId.value = socio.id
+  try {
+    const updated = await AdminSocioService.aprobarFoto(socio.id, socio.foto)
+    const idx = socios.value.findIndex((x) => x.id === socio.id)
+    if (idx !== -1) socios.value[idx] = updated
+    successMessage.value = `Foto de carnet aprobada para ${updated.nombre} ${updated.apellido}.`
+  } catch (err) {
+    errorMessage.value = err.message || 'No se pudo aprobar la foto.'
+  } finally {
+    busyId.value = null
+  }
+}
+
+async function onRechazarFoto(socio) {
+  const motivo = window.prompt(`Motivo del rechazo de foto para ${socio.nombre} ${socio.apellido} (opcional):`, '')
+  if (motivo === null) return
+  errorMessage.value = ''
+  successMessage.value = ''
+  busyId.value = socio.id
+  try {
+    const updated = await AdminSocioService.rechazarFoto(socio.id, motivo)
+    const idx = socios.value.findIndex((x) => x.id === socio.id)
+    if (idx !== -1) socios.value[idx] = updated
+    successMessage.value = `Foto rechazada para ${updated.nombre} ${updated.apellido}.`
+  } catch (err) {
+    errorMessage.value = err.message || 'No se pudo rechazar la foto.'
+  } finally {
+    busyId.value = null
+  }
+}
+
+onMounted(() => {
+  onAuthStateChanged(auth, (user) => {
+    currentUser.value = user
+    loadSocios()
+  })
+})
+</script>
+
+<template>
+  <section class="min-h-screen bg-slate-50 px-4 py-6 sm:px-6 lg:px-8">
+    <div class="mx-auto max-w-6xl space-y-6">
+      <header class="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+        <div class="flex items-start gap-3">
+          <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-900 text-white">
+            <Users class="h-5 w-5" />
+          </div>
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-wider text-emerald-800">
+              Administración • Socios
+            </p>
+            <h1 class="text-xl font-bold text-slate-900 sm:text-2xl">
+              Aprobación de Socios y Fotos
+            </h1>
+            <p class="text-sm text-slate-600">
+              Asigná el código único de socio para habilitar el carnet digital y revisá las fotos cargadas.
+            </p>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            @click="loadSocios"
+          >
+            <RefreshCw class="h-4 w-4" />
+            Actualizar
+          </button>
+          <RouterLink
+            to="/admin/templates-mail"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <Mail class="h-4 w-4" />
+            Templates Mail
+          </RouterLink>
+          <RouterLink
+            to="/dashboard"
+            class="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            Mi Panel
+          </RouterLink>
+        </div>
+      </header>
+
+      <div
+        v-if="!currentUser"
+        class="flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div class="flex items-center gap-2">
+          <AlertCircle class="h-5 w-5 shrink-0" />
+          <span>Tenés que iniciar sesión para consultar y aprobar socios en Firestore.</span>
+        </div>
+        <RouterLink
+          to="/ingreso"
+          class="inline-flex shrink-0 items-center justify-center rounded-lg bg-amber-900 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-950"
+        >
+          Ir a Ingreso
+        </RouterLink>
+      </div>
+
+      <div
+        v-if="errorMessage"
+        class="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+      >
+        <AlertCircle class="h-4 w-4 shrink-0" />
+        <span>{{ errorMessage }}</span>
+      </div>
+
+      <div
+        v-if="successMessage"
+        class="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+      >
+        <CheckCircle2 class="h-4 w-4 shrink-0" />
+        <span>{{ successMessage }}</span>
+      </div>
+
+      <div v-if="currentUser" class="space-y-4">
+        <!-- Filtros y búsqueda -->
+        <div class="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+          <div class="flex flex-wrap gap-2">
+            <button
+              v-for="tab in [
+                { id: 'pendientes', label: `Pendientes (${counts.pendientes})` },
+                { id: 'fotos', label: `Fotos (${counts.fotos})` },
+                { id: 'activos', label: `Activos (${counts.activos})` },
+                { id: 'todos', label: `Todos (${counts.todos})` }
+              ]"
+              :key="tab.id"
+              type="button"
+              class="rounded-lg px-3 py-1.5 text-sm font-medium transition"
+              :class="
+                activeTab === tab.id
+                  ? 'bg-emerald-800 text-white'
+                  : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+              "
+              @click="activeTab = tab.id"
+            >
+              {{ tab.label }}
+            </button>
+          </div>
+
+          <div class="relative w-full sm:w-72">
+            <Search class="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <input
+              v-model="searchQuery"
+              type="text"
+              placeholder="Buscar por nombre, DNI, mail o código..."
+              class="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <div v-if="loading" class="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+          Cargando socios desde Firestore...
+        </div>
+
+        <div
+          v-else-if="filteredSocios.length === 0"
+          class="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500"
+        >
+          No hay socios para mostrar en esta vista.
+        </div>
+
+        <div v-else class="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <article
+            v-for="socio in filteredSocios"
+            :key="socio.id"
+            class="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+          >
+            <div class="space-y-2">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <h2 class="text-base font-bold text-slate-900">
+                    {{ socio.nombre }} {{ socio.apellido }}
+                  </h2>
+                  <p class="text-xs text-slate-500">
+                    DNI {{ socio.dni || '—' }} • {{ socio.mail }}
+                  </p>
+                </div>
+                <span
+                  class="rounded-full px-2.5 py-0.5 text-xs font-semibold"
+                  :class="{
+                    'bg-amber-100 text-amber-900': socio.estado === 'pendiente_aprobacion',
+                    'bg-emerald-100 text-emerald-900': socio.estado === 'activo',
+                    'bg-red-100 text-red-900': socio.estado === 'rechazado'
+                  }"
+                >
+                  {{ socio.estado }}
+                </span>
+              </div>
+
+              <div class="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
+                <div><span class="font-semibold">Actividad:</span> {{ socio.actividadId || 'Sin especificar' }}</div>
+                <div><span class="font-semibold">Código:</span> {{ socio.codigo || 'Sin asignar' }}</div>
+                <div><span class="font-semibold">Teléfono:</span> {{ socio.telefono || '—' }}</div>
+                <div><span class="font-semibold">Nacimiento:</span> {{ socio.nacimiento || '—' }}</div>
+              </div>
+            </div>
+
+            <!-- Revisión de foto pendiente -->
+            <div
+              v-if="socio.foto && socio.foto !== socio.fotoAprobada"
+              class="space-y-2 rounded-xl border border-sky-200 bg-sky-50 p-3"
+            >
+              <div class="flex items-center gap-2 text-xs font-semibold text-sky-900">
+                <Camera class="h-4 w-4" />
+                Foto pendiente de aprobación
+              </div>
+              <div class="flex items-center gap-3">
+                <img
+                  :src="socio.foto"
+                  alt="Foto pendiente"
+                  class="h-16 w-16 rounded-lg border border-sky-200 object-cover"
+                />
+                <div class="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    :disabled="busyId === socio.id"
+                    class="inline-flex items-center gap-1 rounded-lg bg-sky-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-800 disabled:opacity-60"
+                    @click="onAprobarFoto(socio)"
+                  >
+                    <CheckCircle2 class="h-3.5 w-3.5" />
+                    Aprobar foto
+                  </button>
+                  <button
+                    type="button"
+                    :disabled="busyId === socio.id"
+                    class="inline-flex items-center gap-1 rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
+                    @click="onRechazarFoto(socio)"
+                  >
+                    <XCircle class="h-3.5 w-3.5" />
+                    Rechazar foto
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Aprobación de registración -->
+            <div class="space-y-2 border-t border-slate-100 pt-3">
+              <label class="block text-xs font-semibold text-slate-700">
+                Código único de socio
+              </label>
+              <div class="flex gap-2">
+                <input
+                  v-model="codigoInputs[socio.id]"
+                  type="text"
+                  placeholder="Ej: SOC-35123456"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  class="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  title="Sugerir código desde DNI"
+                  @click="sugerirCodigo(socio)"
+                >
+                  <Sparkles class="h-3.5 w-3.5" />
+                  Sugerir
+                </button>
+              </div>
+              <div class="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  :disabled="busyId === socio.id"
+                  class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-800 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-900 disabled:opacity-60"
+                  @click="onAprobar(socio)"
+                >
+                  <CheckCircle2 class="h-4 w-4" />
+                  {{ socio.estado === 'activo' ? 'Actualizar código' : 'Aprobar socio' }}
+                </button>
+                <button
+                  v-if="socio.estado !== 'rechazado'"
+                  type="button"
+                  :disabled="busyId === socio.id"
+                  class="inline-flex items-center justify-center gap-1 rounded-lg border border-red-300 bg-white px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
+                  @click="onRechazar(socio)"
+                >
+                  <XCircle class="h-4 w-4" />
+                  Rechazar
+                </button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </div>
+  </section>
+</template>

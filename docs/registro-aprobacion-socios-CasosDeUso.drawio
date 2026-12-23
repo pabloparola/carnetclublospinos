@@ -1,0 +1,88 @@
+<mxfile host="65bd71144e">
+    <diagram id="cu-registro-aprobacion" name="Casos de Uso - Registro y Aprobacion">
+        <mxGraphModel dx="720" dy="352" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1480" pageHeight="760" math="0" shadow="0">
+            <root>
+                <mxCell id="0"/>
+                <mxCell id="1" parent="0"/>
+                <mxCell id="sys_boundary" parent="1" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=center;fillColor=#FAFCFF;strokeColor=#1B4F8A;strokeWidth=3;fontSize=14;spacingTop=10;" value="&lt;b&gt;Sistema de Carnet Digital - Club Los Pinos (Límite del Sistema)&lt;/b&gt;" vertex="1">
+                    <mxGeometry height="660" width="680" x="320" y="37.5" as="geometry"/>
+                </mxCell>
+                <mxCell id="actor_visitante" parent="1" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#DAE8FC;strokeColor=#1B4F8A;strokeWidth=2;fontSize=12;" value="&lt;b&gt;Visitante / Aspirante a Socio&lt;/b&gt;&lt;br&gt;&lt;i&gt;(Actor Humano)&lt;/i&gt;" vertex="1">
+                    <mxGeometry height="80" width="40" x="120" y="95" as="geometry"/>
+                </mxCell>
+                <mxCell id="actor_socio" parent="1" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#DAE8FC;strokeColor=#1B4F8A;strokeWidth=2;fontSize=12;" value="&lt;b&gt;Socio&lt;/b&gt;&lt;br&gt;&lt;i&gt;(Actor Humano)&lt;/i&gt;" vertex="1">
+                    <mxGeometry height="80" width="40" x="120" y="280" as="geometry"/>
+                </mxCell>
+                <mxCell id="actor_admin" parent="1" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#DAE8FC;strokeColor=#1B4F8A;strokeWidth=2;fontSize=12;" value="&lt;b&gt;Usuario Administrativo&lt;/b&gt;&lt;br&gt;&lt;i&gt;(Actor Humano)&lt;/i&gt;" vertex="1">
+                    <mxGeometry height="80" width="40" x="120" y="510" as="geometry"/>
+                </mxCell>
+                <mxCell id="ext_auth" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#F4FAF4;strokeColor=#2E7D32;strokeWidth=2;fontSize=12;" value="&lt;b&gt;&amp;lt;&amp;lt;system&amp;gt;&amp;gt;&lt;/b&gt;&lt;br&gt;&lt;b&gt;Firebase Auth&lt;/b&gt;&lt;br&gt;&lt;i&gt;(Sistema Externo)&lt;/i&gt;" vertex="1">
+                    <mxGeometry height="80" width="210" x="1140" y="100" as="geometry"/>
+                </mxCell>
+                <mxCell id="ext_firestore" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#F4FAF4;strokeColor=#2E7D32;strokeWidth=2;fontSize=12;" value="&lt;b&gt;&amp;lt;&amp;lt;system&amp;gt;&amp;gt;&lt;/b&gt;&lt;br&gt;&lt;b&gt;Cloud Firestore&lt;/b&gt;&lt;br&gt;&lt;i&gt;(Sistema Externo)&lt;/i&gt;" vertex="1">
+                    <mxGeometry height="80" width="210" x="1140" y="310" as="geometry"/>
+                </mxCell>
+                <mxCell id="ext_storage" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#F4FAF4;strokeColor=#2E7D32;strokeWidth=2;fontSize=12;" value="&lt;b&gt;&amp;lt;&amp;lt;system&amp;gt;&amp;gt;&lt;/b&gt;&lt;br&gt;&lt;b&gt;Firebase Storage&lt;/b&gt;&lt;br&gt;&lt;i&gt;(Sistema Externo)&lt;/i&gt;" vertex="1">
+                    <mxGeometry height="80" width="210" x="1140" y="520" as="geometry"/>
+                </mxCell>
+                <mxCell id="cu1" parent="1" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1B4F8A;strokeWidth=2;fontSize=12;" value="&lt;b&gt;CU1: Registrar Nuevo Socio&lt;/b&gt;" vertex="1">
+                    <mxGeometry height="75" width="260" x="450" y="95" as="geometry"/>
+                </mxCell>
+                <mxCell id="cu2" parent="1" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1B4F8A;strokeWidth=2;fontSize=12;" value="&lt;b&gt;CU2: Ingresar y Verificar Correo&lt;/b&gt;" vertex="1">
+                    <mxGeometry height="75" width="260" x="450" y="210" as="geometry"/>
+                </mxCell>
+                <mxCell id="cu3" parent="1" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1B4F8A;strokeWidth=2;fontSize=12;" value="&lt;b&gt;CU3: Cargar Foto de Perfil&lt;/b&gt;" vertex="1">
+                    <mxGeometry height="75" width="260" x="450" y="330" as="geometry"/>
+                </mxCell>
+                <mxCell id="cu4" parent="1" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1B4F8A;strokeWidth=2;fontSize=12;" value="&lt;b&gt;CU4: Aprobar Registración de Socio&lt;/b&gt;" vertex="1">
+                    <mxGeometry height="75" width="260" x="450" y="460" as="geometry"/>
+                </mxCell>
+                <mxCell id="cu5" parent="1" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1B4F8A;strokeWidth=2;fontSize=12;" value="&lt;b&gt;CU5: Aprobar Foto de Carnet&lt;/b&gt;" vertex="1">
+                    <mxGeometry height="75" width="260" x="450" y="575" as="geometry"/>
+                </mxCell>
+                <mxCell id="edge_a1_cu1" edge="1" parent="1" source="actor_visitante" style="endArrow=none;html=1;strokeColor=#1B4F8A;strokeWidth=2;" target="cu1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="edge_a2_cu2" edge="1" parent="1" source="actor_socio" style="endArrow=none;html=1;strokeColor=#1B4F8A;strokeWidth=2;" target="cu2">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="edge_a2_cu3" edge="1" parent="1" source="actor_socio" style="endArrow=none;html=1;strokeColor=#1B4F8A;strokeWidth=2;" target="cu3">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="edge_a3_cu4" edge="1" parent="1" source="actor_admin" style="endArrow=none;html=1;strokeColor=#1B4F8A;strokeWidth=2;" target="cu4">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="edge_a3_cu5" edge="1" parent="1" source="actor_admin" style="endArrow=none;html=1;strokeColor=#1B4F8A;strokeWidth=2;" target="cu5">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="edge_cu1_auth" edge="1" parent="1" source="cu1" style="endArrow=none;html=1;strokeColor=#2E7D32;strokeWidth=2;" target="ext_auth">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="edge_cu1_fs" edge="1" parent="1" source="cu1" style="endArrow=none;html=1;strokeColor=#2E7D32;strokeWidth=2;" target="ext_firestore">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="edge_cu2_auth" edge="1" parent="1" source="cu2" style="endArrow=none;html=1;strokeColor=#2E7D32;strokeWidth=2;" target="ext_auth">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="edge_cu2_fs" edge="1" parent="1" source="cu2" style="endArrow=none;html=1;strokeColor=#2E7D32;strokeWidth=2;" target="ext_firestore">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="edge_cu3_st" edge="1" parent="1" source="cu3" style="endArrow=none;html=1;strokeColor=#2E7D32;strokeWidth=2;" target="ext_storage">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="edge_cu3_fs" edge="1" parent="1" source="cu3" style="endArrow=none;html=1;strokeColor=#2E7D32;strokeWidth=2;" target="ext_firestore">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="edge_cu4_fs" edge="1" parent="1" source="cu4" style="endArrow=none;html=1;strokeColor=#2E7D32;strokeWidth=2;" target="ext_firestore">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="edge_cu5_st" edge="1" parent="1" source="cu5" style="endArrow=none;html=1;strokeColor=#2E7D32;strokeWidth=2;" target="ext_storage">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="edge_cu5_fs" edge="1" parent="1" source="cu5" style="endArrow=none;html=1;strokeColor=#2E7D32;strokeWidth=2;" target="ext_firestore">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+            </root>
+        </mxGraphModel>
+    </diagram>
+</mxfile>

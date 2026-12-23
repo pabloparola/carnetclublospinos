@@ -1,0 +1,37 @@
+{
+  "project": {
+    "name": "carnetClubLosPinos",
+    "description": "Sistema integral de gestión para clubes deportivos - Carnet Digital con QR dinámico y automatización de cuotas",
+    "stack": ["Vue.js", "Firebase", "Firestore", "Firebase Auth", "Firebase Storage"],
+    "type": "pwa"
+  },
+  "rules": {
+    "neverAddCoAuthoredBy": true,
+    "neverBuildAfterChanges": true,
+    "alwaysVerifyBeforeAgreeing": true,
+    "proposeAlternatives": true
+  },
+  "language": {
+    "default": "es-AR",
+    "style": "rioplatense"
+  },
+  "conventions": {
+    "commits": "conventional",
+    "architecture": "clean",
+    "noComments": true,
+    "noEmojis": true
+  },
+  "testing": {
+    "framework": "vitest"
+  },
+  "linting": {
+    "enabled": true
+  },
+  "mcp": {
+    "firebase": {
+      "type": "local",
+      "command": ["npx", "-y", "firebase-tools@latest", "mcp"],
+      "enabled": true
+    }
+  }
+}
