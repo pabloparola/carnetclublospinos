@@ -12,8 +12,11 @@ import {
 import {
   METODOS_PAGO,
   buildCuotaDocId,
+  calcularCuotaGrupoFamiliar,
   calcularImporteTarifa,
   calcularMontoCuotaActualizado,
+  esIntegranteAsociadoGrupo,
+  esTitularGrupoFamiliar,
   getLocalDateString,
   getProximaCuotaCobrable,
   isCuotaCancelada,
@@ -52,11 +55,21 @@ export class CuotaService {
 
   static async listByUid(uid) {
     if (!uid) return []
-    const q = query(collection(db, CUOTAS_COLLECTION), where('uid', '==', uid))
-    const snap = await getDocs(q)
-    return snap.docs
-      .map(mapCuota)
-      .sort((a, b) => String(a.periodo || '').localeCompare(String(b.periodo || '')))
+    const qOwn = query(collection(db, CUOTAS_COLLECTION), where('uid', '==', uid))
+    const qFamily = query(
+      collection(db, CUOTAS_COLLECTION),
+      where('integrantesUids', 'array-contains', uid)
+    )
+    const [snapOwn, snapFamily] = await Promise.all([
+      getDocs(qOwn),
+      getDocs(qFamily).catch(() => ({ docs: [] }))
+    ])
+    const byId = new Map()
+    for (const d of snapOwn.docs) byId.set(d.id, mapCuota(d))
+    for (const d of snapFamily.docs) byId.set(d.id, mapCuota(d))
+    return Array.from(byId.values()).sort((a, b) =>
+      String(a.periodo || '').localeCompare(String(b.periodo || ''))
+    )
   }
 
   static async listPagadas() {
@@ -136,10 +149,7 @@ export class CuotaService {
         cuotasActualizadas.push(c)
         continue
       }
-      const tarifa = tarifasMap[c.tarifaCodigo]
-      const nuevoMontoOriginal = tarifa
-        ? calcularImporteTarifa(tarifa, planId)
-        : Number(c.montoOriginal ?? 0)
+      const nuevoMontoOriginal = calcularMontoCuotaActualizado(c, tarifasMap, planId)
       ops.push({
         type: 'cuota',
         ref: doc(db, CUOTAS_COLLECTION, c.id),
@@ -216,6 +226,7 @@ export class CuotaService {
         skippedCount:
           plan.yaEmitidos.length +
           plan.fueraCalendario.length +
+          plan.cubiertosPorGrupo.length +
           plan.exentos.length +
           plan.inactivos.length,
         totalMontoProyectado: 0,
@@ -232,33 +243,35 @@ export class CuotaService {
       const batch = writeBatch(db)
       for (const item of chunks[i]) {
         const s = item.socio
-        batch.set(
-          doc(db, CUOTAS_COLLECTION, item.docId),
-          {
-            socioId: s.id,
-            uid: s.uid || '',
-            socioNombre: item.socioNombre,
-            socioDni: s.dni || '',
-            socioCodigo: s.codigo || '',
-            socioMail: s.mail || '',
-            socioTelefono: s.telefono || '',
-            tarifaCodigo: item.tarifaCodigo,
-            tarifaNombre: item.tarifaNombre,
-            periodo: item.periodo,
-            anio: item.anio,
-            mes: item.mes,
-            montoOriginal: item.montoOriginal,
-            montoPagado: 0,
-            estado: 'pendiente',
-            metodoPago: item.planPago,
-            fechaPago: '',
-            cajeroUid: '',
-            origenEmision: 'masiva',
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp()
-          },
-          { merge: true }
-        )
+        const docPayload = {
+          socioId: s.id,
+          uid: s.uid || '',
+          socioNombre: item.socioNombre,
+          socioDni: s.dni || '',
+          socioCodigo: s.codigo || '',
+          socioMail: s.mail || '',
+          socioTelefono: s.telefono || '',
+          tarifaCodigo: item.tarifaCodigo,
+          tarifaNombre: item.tarifaNombre,
+          periodo: item.periodo,
+          anio: item.anio,
+          mes: item.mes,
+          montoOriginal: item.montoOriginal,
+          montoPagado: 0,
+          estado: 'pendiente',
+          metodoPago: item.planPago,
+          fechaPago: '',
+          cajeroUid: '',
+          origenEmision: 'masiva',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        }
+        if (item.grupoFamiliarId) {
+          docPayload.grupoFamiliarId = item.grupoFamiliarId
+          docPayload.detalleGrupoFamiliar = item.detalleGrupoFamiliar || []
+          docPayload.integrantesUids = item.integrantesUids || []
+        }
+        batch.set(doc(db, CUOTAS_COLLECTION, item.docId), docPayload, { merge: true })
       }
       await batch.commit()
     }
@@ -281,6 +294,7 @@ export class CuotaService {
       emitidasCount: plan.aEmitir.length,
       omitidasYaEmitidas: plan.yaEmitidos.length,
       omitidasFueraCalendario: plan.fueraCalendario.length,
+      omitidasCubiertasPorGrupo: plan.cubiertosPorGrupo.length,
       omitidasExentos: plan.exentos.length,
       omitidasInactivos: plan.inactivos.length,
       totalMontoProyectado: plan.totalMontoProyectado,
@@ -299,6 +313,7 @@ export class CuotaService {
       skippedCount:
         plan.yaEmitidos.length +
         plan.fueraCalendario.length +
+        plan.cubiertosPorGrupo.length +
         plan.exentos.length +
         plan.inactivos.length,
       totalMontoProyectado: plan.totalMontoProyectado,
@@ -312,7 +327,7 @@ export class CuotaService {
 
   /**
    * Genera una cuota puntual o el plan anual completo (10 cuotas Efectivo o 12 Tarjeta -10%).
-   * Respeta exención total de COLABORADOR y no sobrescribe cuotas ya pagadas.
+   * Bloquea emisión individual a asociados de un Grupo Familiar; para titulares emite cuota familiar.
    */
   static async generarCuotasSocio({
     socio,
@@ -320,22 +335,53 @@ export class CuotaService {
     meses = null,
     metodoPago = 'EFECTIVO_TRANSFERENCIA',
     tarifaCodigoOverride = null,
-    tarifasMap = {}
+    tarifasMap = {},
+    asociadosGrupo = []
   }) {
     if (!socio?.id) throw new Error('Socio inválido para generar cuotas.')
-    if (isSocioExentoCuota(socio)) {
-      throw new Error('Los socios Colaboradores están exentos de cuota.')
+    if (esIntegranteAsociadoGrupo(socio)) {
+      throw new Error(
+        'Este socio forma parte de un Grupo Familiar como asociado. La facturación se realiza únicamente al socio principal (titular).'
+      )
     }
-
-    const tarifaCodigo = tarifaCodigoOverride || resolverTarifaCodigoSocio(socio, anio)
-    const tarifa = tarifasMap[tarifaCodigo]
-    if (!tarifa) {
-      throw new Error(`No se encontró la tarifa vigente para "${tarifaCodigo}".`)
+    const esTitularFamilia = esTitularGrupoFamiliar(socio)
+    if (!esTitularFamilia && isSocioExentoCuota(socio)) {
+      throw new Error('Los socios Colaboradores están exentos de cuota.')
     }
 
     const metodo = METODOS_PAGO[metodoPago] || METODOS_PAGO.EFECTIVO_TRANSFERENCIA
     const targetMeses = Array.isArray(meses) && meses.length > 0 ? meses : metodo.meses
-    const montoOriginal = calcularImporteTarifa(tarifa, metodo.id)
+
+    let tarifaCodigo = ''
+    let tarifaNombre = ''
+    let montoOriginal = 0
+    let extraFamilyFields = {}
+
+    if (esTitularFamilia && (!tarifaCodigoOverride || tarifaCodigoOverride === 'GRUPO_FAMILIAR')) {
+      const calc = calcularCuotaGrupoFamiliar({
+        titular: socio,
+        asociados: asociadosGrupo,
+        tarifasMap,
+        anioReferencia: anio,
+        metodoPago: metodo.id
+      })
+      tarifaCodigo = 'GRUPO_FAMILIAR'
+      tarifaNombre = `Grupo Familiar (${calc.integrantesIds.length} int.)`
+      montoOriginal = calc.totalFinal
+      extraFamilyFields = {
+        grupoFamiliarId: socio.grupoFamiliarId,
+        detalleGrupoFamiliar: calc.detalleGrupoFamiliar,
+        integrantesUids: calc.integrantesUids
+      }
+    } else {
+      tarifaCodigo = tarifaCodigoOverride || resolverTarifaCodigoSocio(socio, anio)
+      const tarifa = tarifasMap[tarifaCodigo]
+      if (!tarifa) {
+        throw new Error(`No se encontró la tarifa vigente para "${tarifaCodigo}".`)
+      }
+      tarifaNombre = tarifa.nombre || tarifaCodigo
+      montoOriginal = calcularImporteTarifa(tarifa, metodo.id)
+    }
 
     const existing = await this.listBySocioId(socio.id)
     const existingById = new Map(existing.map((c) => [c.id, c]))
@@ -360,8 +406,11 @@ export class CuotaService {
           socioNombre: `${socio.apellido || ''}, ${socio.nombre || ''}`.trim(),
           socioDni: socio.dni || '',
           socioCodigo: socio.codigo || '',
+          socioMail: socio.mail || '',
+          socioTelefono: socio.telefono || '',
           tarifaCodigo,
-          tarifaNombre: tarifa.nombre || tarifaCodigo,
+          tarifaNombre,
+          ...extraFamilyFields,
           periodo,
           anio: Number(anio),
           mes: Number(mm),

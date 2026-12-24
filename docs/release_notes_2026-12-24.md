@@ -32,3 +32,13 @@
   - Pestaña **Facturación Masiva** en `/caja` (`CajaDashboard.vue`, `planificarFacturacionMasiva`, `CuotaService.generarFacturacionMasiva`): selector Año/Mes y actividad, vista previa (dry-run) con desglose por tarifa y omitidos (ya emitidos, fuera de calendario Efectivo en Ene/Dic, exentos, inactivos), confirmación previa, escritura idempotente por lotes de 400 e historial inmutable en `facturaciones_mensuales`.
   - Seguridad y Backup: permiso acotado a `cajero` en `firestore.rules` para actualizar solo `['planPago', 'updatedAt']` en `socios`, reglas inmutables para `facturaciones_mensuales` e incorporación en `BACKUP_COLLECTIONS` (`createOnly: true`, validado por el test guardia).
 - **Estado de verificación:** `PASS` (`npm test` 18/18 archivos / 75/75 tests, `npm run build` OK, `firebase deploy` de `firestore.rules` y Hosting OK).
+
+## Grupos Familiares y Facturación Centralizada en Titular
+
+- **Resumen de contexto:** Cierre del cambio archivado `grupos-familiares` para armar grupos familiares exclusivos (titular + asociados) centralizando la facturación en el titular y reflejando la cuenta familiar en el carnet de cada integrante.
+- **Cambios principales:**
+  - Gestión de Grupos Familiares (`/admin/grupos-familiares`, permiso `GRUPOS_FAMILIARES_MANAGE` para `admin`, `administrativo` y `cajero`, `GrupoFamiliarService.js`, `AdminGruposFamiliares.vue`): alta, edición, agregado/quita de asociados y disolución en `writeBatch` atómico sincronizando `grupos_familiares` y `socios/{id}` con exclusividad estricta (un socio pertenece como máximo a un grupo).
+  - Cálculo de cuota familiar (`cuotasCalculator.js`, `CuotaService.js`, `CajaDashboard.vue`): `Base GRUPO_FAMILIAR ($91.000) + suma de montoAdicional deportivo` de cada integrante activo aplicando el `planPago` del titular y Regla de Oro vigente; omite asociados en Facturación Masiva y bloquea emisión individual a asociados mostrando acceso directo a la cuenta del titular.
+  - Carnet Digital (`/dashboard`): las cuotas familiares incluyen `integrantesUids` y `CuotaService.listByUid()` consulta cuotas propias + familiares para reflejar el estado de cuenta corriente en el carnet de cada asociado.
+  - Seguridad y Backup: reglas para `grupos_familiares`, lectura de cuotas por `integrantesUids`, campos de grupo para `cajero` en `firestore.rules` y alta de `grupos_familiares` en `BACKUP_COLLECTIONS` (validado por el test guardia).
+- **Estado de verificación:** `PASS` (`npm test` 19/19 archivos / 77/77 tests, `npm run build` OK, `firebase deploy` de `firestore.rules` y Hosting OK).

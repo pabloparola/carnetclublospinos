@@ -2,6 +2,7 @@ export const BACKUP_SCHEMA_VERSION = 1
 
 export const BACKUP_COLLECTIONS = Object.freeze([
   { name: 'socios', label: 'Socios', description: 'Padrón de socios, datos personales, estado y fotos aprobadas.' },
+  { name: 'grupos_familiares', label: 'Grupos Familiares', description: 'Grupos familiares (titular + asociados) y su vínculo de facturación.' },
   { name: 'usuarios', label: 'Usuarios y Roles', description: 'Perfiles de acceso RBAC y deportes asignados.' },
   { name: 'dnis', label: 'Índice de DNIs', description: 'Registro de unicidad DNI → socio/UID.' },
   { name: 'contadores', label: 'Numeradores', description: 'Numerador correlativo de socios.' },

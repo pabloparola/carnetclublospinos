@@ -21,6 +21,7 @@ import {
   Wallet,
   ShieldCheck,
   Database,
+  UsersRound,
   X
 } from 'lucide-vue-next'
 import { AdminSocioService, INITIAL_SOCIO_NUMBER } from '../services/AdminSocioService'
@@ -408,6 +409,14 @@ onMounted(() => {
           >
             <ClipboardCheck class="h-4 w-4" />
             Managers
+          </RouterLink>
+          <RouterLink
+            v-if="can(PERMISSIONS.GRUPOS_FAMILIARES_MANAGE)"
+            to="/admin/grupos-familiares"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <UsersRound class="h-4 w-4" />
+            Grupos Familiares
           </RouterLink>
           <RouterLink
             v-if="can(PERMISSIONS.ROLES_MANAGE)"

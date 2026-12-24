@@ -19,10 +19,13 @@ export class Socio {
     foto = '',
     fotoAprobada = '',
 
-    // Actividad / estado / plan de pago
+    // Actividad / estado / plan de pago / grupo familiar
     actividadId = '',
     estado = 'activo',
     planPago = 'EFECTIVO_TRANSFERENCIA',
+    grupoFamiliarId = '',
+    grupoFamiliarRol = '',
+    grupoFamiliarTitularId = '',
 
     // Autenticación
     uid = '',
@@ -51,6 +54,9 @@ export class Socio {
     this.actividadId = actividadId
     this.estado = estado
     this.planPago = planPago || 'EFECTIVO_TRANSFERENCIA'
+    this.grupoFamiliarId = grupoFamiliarId || ''
+    this.grupoFamiliarRol = grupoFamiliarRol || ''
+    this.grupoFamiliarTitularId = grupoFamiliarTitularId || ''
 
     this.uid = uid
     this.password = password

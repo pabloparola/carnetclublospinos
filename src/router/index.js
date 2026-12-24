@@ -11,6 +11,7 @@ import AdminMailTemplates from '@/modules/admin/views/AdminMailTemplates.vue'
 import AdminSocios from '@/modules/admin/views/AdminSocios.vue'
 import AdminUsuarios from '@/modules/admin/views/AdminUsuarios.vue'
 import AdminBackup from '@/modules/admin/views/AdminBackup.vue'
+import AdminGruposFamiliares from '@/modules/admin/views/AdminGruposFamiliares.vue'
 import ManagerDashboard from '@/modules/manager/views/ManagerDashboard.vue'
 import CajaDashboard from '@/modules/caja/views/CajaDashboard.vue'
 import VerificarComprobante from '@/modules/caja/views/VerificarComprobante.vue'
@@ -80,6 +81,12 @@ export const routes = [
     name: 'admin-backup',
     component: AdminBackup,
     meta: { requiresAuth: true, requiredPermission: PERMISSIONS.BACKUP_MANAGE }
+  },
+  {
+    path: '/admin/grupos-familiares',
+    name: 'admin-grupos-familiares',
+    component: AdminGruposFamiliares,
+    meta: { requiresAuth: true, requiredPermission: PERMISSIONS.GRUPOS_FAMILIARES_MANAGE }
   },
   {
     path: '/manager',

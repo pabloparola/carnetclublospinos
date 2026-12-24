@@ -61,7 +61,7 @@ service cloud.firestore {
         );
       allow update: if isAdminOrStaff()
         || (hasRole('manager') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['categoria', 'categoriasHabilitadas', 'actividadId']))
-        || (hasRole('cajero') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['planPago', 'updatedAt']))
+        || (hasRole('cajero') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['planPago', 'grupoFamiliarId', 'grupoFamiliarRol', 'grupoFamiliarTitularId', 'updatedAt']))
         || (
           isSignedIn()
           && resource.data.uid == request.auth.uid
@@ -97,9 +97,17 @@ service cloud.firestore {
     match /cuotas/{cuotaId} {
       allow read: if isSignedIn() && (
         resource.data.uid == request.auth.uid
+        || (resource.data.integrantesUids is list && request.auth.uid in resource.data.integrantesUids)
         || hasAnyRole(['admin', 'administrativo', 'cajero', 'portero'])
       );
       allow write: if hasAnyRole(['admin', 'cajero']);
+    }
+
+    // Grupos familiares (titular + asociados; administrados por admin, administrativo y cajero)
+    match /grupos_familiares/{grupoId} {
+      allow read: if hasAnyRole(['admin', 'administrativo', 'cajero', 'manager', 'portero'])
+        || (isSignedIn() && resource.data.integrantesUids is list && request.auth.uid in resource.data.integrantesUids);
+      allow write: if hasAnyRole(['admin', 'administrativo', 'cajero']);
     }
 
     // Registro inmutable de anulaciones de cobros de cuotas (auditoría de caja)

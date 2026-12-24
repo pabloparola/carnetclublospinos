@@ -205,6 +205,134 @@ export function isSocioExentoCuota(socio) {
   return esColaborador(socio.actividadId) || socio.cobraCuota === false
 }
 
+export function esIntegranteAsociadoGrupo(socio) {
+  return Boolean(socio?.grupoFamiliarId && socio?.grupoFamiliarRol === 'asociado')
+}
+
+export function esTitularGrupoFamiliar(socio) {
+  return Boolean(socio?.grupoFamiliarId && socio?.grupoFamiliarRol === 'titular')
+}
+
+/**
+ * Valida las invariantes de composición de un Grupo Familiar:
+ * - Un socio pertenece a como máximo 1 grupo familiar (ni titular ni asociado en dos grupos).
+ * - Un socio que forma parte de un grupo no puede ser cabeza de otro grupo.
+ * - El titular no puede figurar como asociado de sí mismo ni haber duplicados.
+ */
+export function validarComposicionGrupoFamiliar({
+  titularSocio = null,
+  asociadosSocios = [],
+  grupoIdActual = null
+}) {
+  const errors = []
+  if (!titularSocio?.id) {
+    return { valid: false, errors: ['Debés seleccionar un socio principal (cabeza del grupo familiar).'] }
+  }
+
+  if (titularSocio.grupoFamiliarId && titularSocio.grupoFamiliarId !== grupoIdActual) {
+    errors.push(
+      `${titularSocio.apellido || ''} ${titularSocio.nombre || ''} ya forma parte de otro grupo familiar y no puede ser cabeza de este grupo.`
+    )
+  } else if (
+    grupoIdActual &&
+    titularSocio.grupoFamiliarId === grupoIdActual &&
+    titularSocio.grupoFamiliarRol === 'asociado'
+  ) {
+    errors.push(
+      `${titularSocio.apellido || ''} ${titularSocio.nombre || ''} es asociado en este grupo; quitá su asociación antes de asignarlo como titular.`
+    )
+  }
+
+  const seen = new Set([titularSocio.id])
+  for (const socio of asociadosSocios || []) {
+    if (!socio?.id) continue
+    if (socio.id === titularSocio.id) {
+      errors.push('El socio principal no puede agregarse como asociado de su propio grupo.')
+      continue
+    }
+    if (seen.has(socio.id)) {
+      errors.push(`Socio duplicado en la lista de asociados: ${socio.apellido || ''} ${socio.nombre || ''}.`)
+      continue
+    }
+    seen.add(socio.id)
+
+    if (socio.grupoFamiliarId && socio.grupoFamiliarId !== grupoIdActual) {
+      errors.push(
+        `${socio.apellido || ''} ${socio.nombre || ''} ya pertenece a otro grupo familiar (${socio.grupoFamiliarRol === 'titular' ? 'como titular' : 'como asociado'}).`
+      )
+    }
+  }
+
+  return {
+    valid: errors.length === 0,
+    errors
+  }
+}
+
+/**
+ * Calcula la cuota mensual de un Grupo Familiar:
+ * Base GRUPO_FAMILIAR ($91.000 vigente) + suma de `montoAdicional` deportivo
+ * de cada integrante activo (titular + asociados) que realice actividad con adicional.
+ * Aplica el plan de pago del socio titular (Tarjeta de Crédito: -10%).
+ */
+export function calcularCuotaGrupoFamiliar({
+  titular,
+  asociados = [],
+  tarifasMap = {},
+  anioReferencia = new Date().getFullYear(),
+  metodoPago = null
+}) {
+  const tarifaBase = tarifasMap.GRUPO_FAMILIAR || DEFAULT_TARIFAS_2026.find((t) => t.codigo === 'GRUPO_FAMILIAR')
+  const baseGrupo = Number(tarifaBase?.montoBase || 0) + Number(tarifaBase?.montoAdicional || 0)
+
+  const todosIntegrantes = [titular, ...(asociados || [])].filter(Boolean)
+  const integrantesActivos = todosIntegrantes.filter((s) => s.estado === 'activo')
+
+  const detalleGrupoFamiliar = []
+  let totalAdicionales = 0
+
+  for (const integrante of integrantesActivos) {
+    const tarifaCodigo = isSocioExentoCuota(integrante)
+      ? null
+      : resolverTarifaCodigoSocio(integrante, anioReferencia)
+    const tarifa = tarifaCodigo ? tarifasMap[tarifaCodigo] : null
+    const adicional = tarifa ? Number(tarifa.montoAdicional || 0) : 0
+    totalAdicionales += adicional
+
+    detalleGrupoFamiliar.push({
+      socioId: integrante.id,
+      socioNombre: `${integrante.apellido || ''}, ${integrante.nombre || ''}`.trim(),
+      rol: integrante.id === titular?.id ? 'titular' : 'asociado',
+      actividadId: integrante.actividadId || '',
+      tarifaCodigo: tarifaCodigo || '',
+      tarifaNombre: tarifa?.nombre || integrante.actividadId || 'Sin actividad',
+      adicional
+    })
+  }
+
+  const bruto = baseGrupo + totalAdicionales
+  const metodoId = metodoPago || normalizePlanPago(titular?.planPago)
+  const metodo =
+    METODOS_COBRO[metodoId] ||
+    METODOS_PAGO[metodoId] ||
+    METODOS_PAGO.EFECTIVO_TRANSFERENCIA
+  const totalFinal = Math.round(bruto * (1 - metodo.descuentoPorcentaje / 100))
+
+  const integrantesIds = [...new Set(todosIntegrantes.map((s) => s.id).filter(Boolean))]
+  const integrantesUids = [...new Set(todosIntegrantes.map((s) => s.uid).filter(Boolean))]
+
+  return {
+    baseGrupo,
+    totalAdicionales,
+    bruto,
+    totalFinal,
+    metodoId,
+    detalleGrupoFamiliar,
+    integrantesIds,
+    integrantesUids
+  }
+}
+
 export function resolverTarifaCodigoSocio(socio, anioReferencia = new Date().getFullYear()) {
   if (!socio || isSocioExentoCuota(socio)) return null
 
@@ -258,10 +386,29 @@ export function calcularMontoCuotaActualizado(cuota, tarifasMap = {}, metodoPago
   if (cuota.estado === 'pagada') {
     return Number(cuota.montoPagado ?? cuota.montoOriginal ?? 0)
   }
-  const metodo = metodoPago || cuota.metodoPago || 'EFECTIVO_TRANSFERENCIA'
+  const metodoId = metodoPago || cuota.metodoPago || 'EFECTIVO_TRANSFERENCIA'
+  const metodo =
+    METODOS_COBRO[metodoId] ||
+    METODOS_PAGO[metodoId] ||
+    METODOS_PAGO.EFECTIVO_TRANSFERENCIA
+
+  // Regla de Oro para cuotas de Grupo Familiar: recalcula Base vigente + adicionales deportivos vigentes
+  if (cuota.tarifaCodigo === 'GRUPO_FAMILIAR' && Array.isArray(cuota.detalleGrupoFamiliar)) {
+    const tarifaBase = tarifasMap.GRUPO_FAMILIAR
+    const baseVigente = tarifaBase
+      ? Number(tarifaBase.montoBase || 0) + Number(tarifaBase.montoAdicional || 0)
+      : 91000
+    const adicionalesVigentes = cuota.detalleGrupoFamiliar.reduce((acc, item) => {
+      const t = item?.tarifaCodigo ? tarifasMap[item.tarifaCodigo] : null
+      const adic = t ? Number(t.montoAdicional || 0) : Number(item?.adicional || 0)
+      return acc + adic
+    }, 0)
+    return Math.round((baseVigente + adicionalesVigentes) * (1 - metodo.descuentoPorcentaje / 100))
+  }
+
   const tarifaVigente = tarifasMap[cuota.tarifaCodigo]
   if (tarifaVigente) {
-    return calcularImporteTarifa(tarifaVigente, metodo)
+    return calcularImporteTarifa(tarifaVigente, metodoId)
   }
   return Number(cuota.montoOriginal ?? 0)
 }
@@ -303,7 +450,7 @@ export function clasificarCuotaImpaga(cuota, today = new Date()) {
 }
 
 export function evaluarEstadoDeudaSocio(socio, cuotas = [], tarifasMap = {}, today = new Date()) {
-  if (isSocioExentoCuota(socio)) {
+  if (!esTitularGrupoFamiliar(socio) && !esIntegranteAsociadoGrupo(socio) && isSocioExentoCuota(socio)) {
     return {
       estadoCuenta: 'exento',
       cuotasAdeudadas: [],
@@ -398,12 +545,24 @@ export function planificarFacturacionMasiva({
   const aEmitir = []
   const yaEmitidos = []
   const fueraCalendario = []
+  const cubiertosPorGrupo = []
   const exentos = []
   const inactivos = []
   const resumenPorTarifaMap = new Map()
   const resumenPorPlan = {
     EFECTIVO_TRANSFERENCIA: { cantidad: 0, total: 0 },
     TARJETA_CREDITO: { cantidad: 0, total: 0 }
+  }
+
+  // Agrupar asociados por grupoFamiliarId para calcular adicionales deportivos del titular
+  const asociadosPorGrupoId = new Map()
+  for (const s of socios || []) {
+    if (esIntegranteAsociadoGrupo(s)) {
+      if (!asociadosPorGrupoId.has(s.grupoFamiliarId)) {
+        asociadosPorGrupoId.set(s.grupoFamiliarId, [])
+      }
+      asociadosPorGrupoId.get(s.grupoFamiliarId).push(s)
+    }
   }
 
   let totalMontoProyectado = 0
@@ -419,7 +578,15 @@ export function planificarFacturacionMasiva({
       continue
     }
 
-    if (isSocioExentoCuota(socio)) {
+    // Los socios asociados a un grupo familiar NO se facturan individualmente
+    if (esIntegranteAsociadoGrupo(socio)) {
+      cubiertosPorGrupo.push(socio)
+      continue
+    }
+
+    const esTitularFamilia = esTitularGrupoFamiliar(socio)
+
+    if (!esTitularFamilia && isSocioExentoCuota(socio)) {
       exentos.push(socio)
       continue
     }
@@ -435,11 +602,36 @@ export function planificarFacturacionMasiva({
       continue
     }
 
-    const tarifaCodigo = resolverTarifaCodigoSocio(socio, Number(anio))
-    const tarifa = tarifasMap[tarifaCodigo]
-    if (!tarifa) continue
+    let tarifaCodigo = ''
+    let tarifaNombre = ''
+    let montoOriginal = 0
+    let grupoFamiliarId = ''
+    let detalleGrupoFamiliar = null
+    let integrantesUids = null
 
-    const montoOriginal = calcularImporteTarifa(tarifa, planPago)
+    if (esTitularFamilia) {
+      const asociados = asociadosPorGrupoId.get(socio.grupoFamiliarId) || []
+      const calc = calcularCuotaGrupoFamiliar({
+        titular: socio,
+        asociados,
+        tarifasMap,
+        anioReferencia: Number(anio),
+        metodoPago: planPago
+      })
+      tarifaCodigo = 'GRUPO_FAMILIAR'
+      tarifaNombre = `Grupo Familiar (${calc.integrantesIds.length} int.)`
+      montoOriginal = calc.totalFinal
+      grupoFamiliarId = socio.grupoFamiliarId
+      detalleGrupoFamiliar = calc.detalleGrupoFamiliar
+      integrantesUids = calc.integrantesUids
+    } else {
+      tarifaCodigo = resolverTarifaCodigoSocio(socio, Number(anio))
+      const tarifa = tarifasMap[tarifaCodigo]
+      if (!tarifa) continue
+      tarifaNombre = tarifa.nombre || tarifaCodigo
+      montoOriginal = calcularImporteTarifa(tarifa, planPago)
+    }
+
     totalMontoProyectado += montoOriginal
 
     aEmitir.push({
@@ -452,7 +644,10 @@ export function planificarFacturacionMasiva({
       actividadId: socio.actividadId || '',
       planPago,
       tarifaCodigo,
-      tarifaNombre: tarifa.nombre || tarifaCodigo,
+      tarifaNombre,
+      grupoFamiliarId,
+      detalleGrupoFamiliar,
+      integrantesUids,
       periodo,
       anio: Number(anio),
       mes: Number(mm),
@@ -462,7 +657,7 @@ export function planificarFacturacionMasiva({
     if (!resumenPorTarifaMap.has(tarifaCodigo)) {
       resumenPorTarifaMap.set(tarifaCodigo, {
         codigo: tarifaCodigo,
-        nombre: tarifa.nombre || tarifaCodigo,
+        nombre: esTitularFamilia ? 'Grupo Familiar' : tarifaNombre,
         cantidad: 0,
         total: 0
       })
@@ -485,6 +680,7 @@ export function planificarFacturacionMasiva({
     aEmitir,
     yaEmitidos,
     fueraCalendario,
+    cubiertosPorGrupo,
     exentos,
     inactivos,
     totalMontoProyectado,

@@ -23,6 +23,7 @@ describe('RBAC permissions matrix', () => {
 
   it('permite baja lógica a administrativo pero reserva eliminación definitiva y gestión de roles a admin', () => {
     expect(hasPermission([ROLES.ADMINISTRATIVO], PERMISSIONS.SOCIOS_MANAGE)).toBe(true)
+    expect(hasPermission([ROLES.ADMINISTRATIVO], PERMISSIONS.GRUPOS_FAMILIARES_MANAGE)).toBe(true)
     expect(hasPermission([ROLES.ADMINISTRATIVO], PERMISSIONS.SOCIOS_BAJA)).toBe(true)
     expect(hasPermission([ROLES.ADMINISTRATIVO], PERMISSIONS.MAIL_TEMPLATES_MANAGE)).toBe(true)
     expect(hasPermission([ROLES.ADMINISTRATIVO], PERMISSIONS.SOCIOS_DELETE)).toBe(false)
@@ -38,6 +39,8 @@ describe('RBAC permissions matrix', () => {
     expect(hasPermission([ROLES.PORTERO], PERMISSIONS.CUOTAS_MANAGE)).toBe(false)
 
     expect(hasPermission([ROLES.CAJERO], PERMISSIONS.CUOTAS_MANAGE)).toBe(true)
+    expect(hasPermission([ROLES.CAJERO], PERMISSIONS.GRUPOS_FAMILIARES_MANAGE)).toBe(true)
+    expect(hasPermission([ROLES.MANAGER], PERMISSIONS.GRUPOS_FAMILIARES_MANAGE)).toBe(false)
     expect(hasPermission([ROLES.CAJERO], PERMISSIONS.CUOTAS_ANULAR_HOY)).toBe(true)
     expect(hasPermission([ROLES.CAJERO], PERMISSIONS.CUOTAS_ANULAR_CUALQUIERA)).toBe(false)
     expect(hasPermission([ROLES.ADMIN], PERMISSIONS.CUOTAS_ANULAR_CUALQUIERA)).toBe(true)

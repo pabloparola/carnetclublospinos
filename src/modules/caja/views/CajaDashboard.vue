@@ -24,6 +24,7 @@ import {
   MessageCircle,
   SlidersHorizontal,
   Layers,
+  UsersRound,
   X
 } from 'lucide-vue-next'
 import { PERMISSIONS } from '@/services/auth/permissions'
@@ -39,10 +40,13 @@ import {
   METODOS_COBRO,
   buildPlanillaImputadaCSV,
   buildResumenPlanillaImputada,
+  calcularCuotaGrupoFamiliar,
   calcularImporteTarifa,
   calcularMontoCuotaActualizado,
   clasificarCuotaImpaga,
+  esIntegranteAsociadoGrupo,
   esProximaCuotaCobrable,
+  esTitularGrupoFamiliar,
   evaluarEstadoDeudaSocio,
   formatARS,
   getLocalDateString,
@@ -253,6 +257,31 @@ const selectedSocioPlanActual = computed(() =>
   normalizePlanPago(selectedSocio.value?.planPago)
 )
 
+const selectedSocioAsociadosGrupo = computed(() => {
+  if (!selectedSocio.value || !esTitularGrupoFamiliar(selectedSocio.value)) return []
+  return socios.value.filter(
+    (s) =>
+      s.grupoFamiliarId === selectedSocio.value.grupoFamiliarId &&
+      s.grupoFamiliarRol === 'asociado'
+  )
+})
+
+const selectedSocioTitularGrupo = computed(() => {
+  if (!selectedSocio.value || !esIntegranteAsociadoGrupo(selectedSocio.value)) return null
+  return sociosById.value.get(selectedSocio.value.grupoFamiliarTitularId) || null
+})
+
+const selectedGrupoCuotaPreview = computed(() => {
+  if (!selectedSocio.value || !esTitularGrupoFamiliar(selectedSocio.value)) return null
+  return calcularCuotaGrupoFamiliar({
+    titular: selectedSocio.value,
+    asociados: selectedSocioAsociadosGrupo.value,
+    tarifasMap: tarifasMap.value,
+    anioReferencia: Number(genAnio.value),
+    metodoPago: genMetodoPago.value
+  })
+})
+
 async function loadFacturacionPreview() {
   loadingFacturacion.value = true
   errorMessage.value = ''
@@ -462,7 +491,9 @@ async function selectSocio(socio) {
   socioPlanInput.value = planActual
   genMetodoPago.value = planActual
   cobroMetodoPago.value = planActual === 'TARJETA_CREDITO' ? 'TARJETA_CREDITO' : 'EFECTIVO'
-  genTarifaOverride.value = resolverTarifaCodigoSocio(socio, genAnio.value) || ''
+  genTarifaOverride.value = esTitularGrupoFamiliar(socio)
+    ? 'GRUPO_FAMILIAR'
+    : resolverTarifaCodigoSocio(socio, genAnio.value) || ''
   errorMessage.value = ''
   successMessage.value = ''
   loadingCuotas.value = true
@@ -488,7 +519,8 @@ async function onGenerarCuotas(soloMesActual = false) {
       meses,
       metodoPago: genMetodoPago.value,
       tarifaCodigoOverride: genTarifaOverride.value || null,
-      tarifasMap: tarifasMap.value
+      tarifasMap: tarifasMap.value,
+      asociadosGrupo: selectedSocioAsociadosGrupo.value
     })
     cuotasSocio.value = await CuotaService.listBySocioId(selectedSocio.value.id)
     successMessage.value = `Se emitieron/actualizaron ${res.createdCount} cuota(s) (${res.tarifaCodigo} • ${formatARS(res.montoOriginal)}).`
@@ -760,6 +792,14 @@ onMounted(async () => {
             Verificar QR
           </RouterLink>
           <RouterLink
+            v-if="can(PERMISSIONS.GRUPOS_FAMILIARES_MANAGE)"
+            to="/admin/grupos-familiares"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <UsersRound class="h-4 w-4" />
+            Grupos Familiares
+          </RouterLink>
+          <RouterLink
             v-if="can(PERMISSIONS.SOCIOS_CREATE)"
             to="/admin/socios"
             class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
@@ -888,7 +928,19 @@ onMounted(async () => {
                 </p>
               </div>
               <span
-                v-if="isSocioExentoCuota(s)"
+                v-if="esTitularGrupoFamiliar(s)"
+                class="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-900"
+              >
+                Titular GF
+              </span>
+              <span
+                v-else-if="esIntegranteAsociadoGrupo(s)"
+                class="shrink-0 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-900"
+              >
+                Asociado GF
+              </span>
+              <span
+                v-else-if="isSocioExentoCuota(s)"
                 class="shrink-0 rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-800"
               >
                 Exento
@@ -940,7 +992,7 @@ onMounted(async () => {
 
             <!-- Plan de pago habitual del socio -->
             <div
-              v-if="!isSocioExentoCuota(selectedSocio)"
+              v-if="!esIntegranteAsociadoGrupo(selectedSocio) && (!isSocioExentoCuota(selectedSocio) || esTitularGrupoFamiliar(selectedSocio))"
               class="flex flex-col gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:flex-row sm:items-center sm:justify-between"
             >
               <div>
@@ -974,7 +1026,7 @@ onMounted(async () => {
 
             <!-- Desglose de cuenta corriente -->
             <div
-              v-if="!isSocioExentoCuota(selectedSocio)"
+              v-if="!esIntegranteAsociadoGrupo(selectedSocio) && (!isSocioExentoCuota(selectedSocio) || esTitularGrupoFamiliar(selectedSocio))"
               class="grid grid-cols-1 gap-2.5 sm:grid-cols-3"
             >
               <div class="rounded-xl border border-slate-200 bg-slate-50 p-3">
@@ -1012,14 +1064,50 @@ onMounted(async () => {
               </div>
             </div>
 
+            <!-- Banner para socio ASOCIADO a un Grupo Familiar -->
             <div
-              v-if="isSocioExentoCuota(selectedSocio)"
+              v-if="esIntegranteAsociadoGrupo(selectedSocio)"
+              class="flex flex-col gap-3 rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div>
+                <p class="font-bold">Integrante asociado de Grupo Familiar</p>
+                <p class="text-xs text-sky-900">
+                  Este socio no se factura individualmente. Toda la cobranza familiar se centraliza en el titular:
+                  <strong>{{ selectedSocioTitularGrupo ? `${selectedSocioTitularGrupo.apellido}, ${selectedSocioTitularGrupo.nombre}` : 'Socio principal' }}</strong>.
+                </p>
+              </div>
+              <button
+                v-if="selectedSocioTitularGrupo"
+                type="button"
+                class="shrink-0 rounded-lg bg-sky-800 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-900"
+                @click="selectSocio(selectedSocioTitularGrupo)"
+              >
+                Ir a cuenta del Titular
+              </button>
+            </div>
+
+            <div
+              v-else-if="!esTitularGrupoFamiliar(selectedSocio) && isSocioExentoCuota(selectedSocio)"
               class="rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-900"
             >
               Este socio tiene actividad <strong>Colaborador</strong> (`cobraCuota = false`): está exento de cuota y no genera deuda.
             </div>
 
             <template v-else>
+              <!-- Detalle si es titular de Grupo Familiar -->
+              <div
+                v-if="selectedGrupoCuotaPreview"
+                class="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs text-emerald-950 space-y-1"
+              >
+                <p class="font-bold">
+                  Titular de Grupo Familiar ({{ selectedGrupoCuotaPreview.integrantesIds.length }} integrante/s) — Cuota mensual estimada: {{ formatARS(selectedGrupoCuotaPreview.totalFinal) }}
+                </p>
+                <p class="text-[11px] text-emerald-900">
+                  Base {{ formatARS(selectedGrupoCuotaPreview.baseGrupo) }} + Adicionales deportivos {{ formatARS(selectedGrupoCuotaPreview.totalAdicionales) }}:
+                  {{ selectedGrupoCuotaPreview.detalleGrupoFamiliar.map((d) => `${d.socioNombre} (${d.tarifaNombre}${d.adicional > 0 ? ` +${formatARS(d.adicional)}` : ''})`).join(' • ') }}
+                </p>
+              </div>
+
               <!-- Emisión de cuotas -->
               <div class="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
                 <p class="text-xs font-semibold uppercase tracking-wide text-slate-600">
@@ -1363,13 +1451,13 @@ onMounted(async () => {
           </div>
           <div class="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
             <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-              Exentos / Inactivos
+              Omitidos (GF / Exentos / Inact.)
             </p>
             <p class="mt-1 text-lg font-bold text-slate-900">
-              {{ facturacionPreview.exentos.length + facturacionPreview.inactivos.length }}
+              {{ facturacionPreview.cubiertosPorGrupo.length + facturacionPreview.exentos.length + facturacionPreview.inactivos.length }}
             </p>
             <p class="text-[11px] text-slate-500">
-              {{ facturacionPreview.exentos.length }} Colaborador(es) • {{ facturacionPreview.inactivos.length }} Inactivo(s)
+              {{ facturacionPreview.cubiertosPorGrupo.length }} Asoc. GF • {{ facturacionPreview.exentos.length }} Colab. • {{ facturacionPreview.inactivos.length }} Inact.
             </p>
           </div>
         </div>

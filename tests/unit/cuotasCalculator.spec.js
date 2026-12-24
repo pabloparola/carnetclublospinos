@@ -4,9 +4,12 @@ import {
   buildPlanillaImputadaCSV,
   buildResumenPlanillaImputada,
   buildTarifasMap,
+  calcularCuotaGrupoFamiliar,
   calcularImporteTarifa,
   calcularMontoCuotaActualizado,
+  esIntegranteAsociadoGrupo,
   esProximaCuotaCobrable,
+  esTitularGrupoFamiliar,
   evaluarEstadoDeudaSocio,
   getProximaCuotaCobrable,
   isCuotaCancelada,
@@ -14,7 +17,8 @@ import {
   planIncluyeMes,
   planificarFacturacionMasiva,
   puedeAnularCobro,
-  resolverTarifaCodigoSocio
+  resolverTarifaCodigoSocio,
+  validarComposicionGrupoFamiliar
 } from '@/modules/caja/utils/cuotasCalculator'
 
 describe('cuotasCalculator (tarifas 2026, descuentos, Colaborador y Regla de Oro)', () => {
@@ -395,5 +399,106 @@ describe('cuotasCalculator (tarifas 2026, descuentos, Colaborador y Regla de Oro
     expect(planMayo.aEmitir).toHaveLength(3)
     expect(planMayo.fueraCalendario).toHaveLength(0)
     expect(planMayo.totalMontoProyectado).toBe(15000 + 13500 + 18900) // 15k Ef + 13.5k TC + 21k*0.9 TC
+  })
+
+  it('valida exclusividad de Grupos Familiares, calcula Base + adicionales deportivos y factura solo al titular', () => {
+    const titular = {
+      id: 's-tit',
+      uid: 'uid-tit',
+      apellido: 'PAROLA',
+      nombre: 'PABLO',
+      estado: 'activo',
+      actividadId: 'ADHERENTE',
+      planPago: 'EFECTIVO_TRANSFERENCIA',
+      grupoFamiliarId: 'gf-1',
+      grupoFamiliarRol: 'titular',
+      grupoFamiliarTitularId: 's-tit'
+    }
+    const hijaHockeyInf = {
+      id: 's-h1',
+      uid: 'uid-h1',
+      apellido: 'PAROLA',
+      nombre: 'SOFIA',
+      estado: 'activo',
+      actividadId: 'HOCKEY',
+      nacimiento: '2015-05-01', // Hockey Infantil -> adicional $7.500
+      grupoFamiliarId: 'gf-1',
+      grupoFamiliarRol: 'asociado',
+      grupoFamiliarTitularId: 's-tit'
+    }
+    const hijoHockeyCad = {
+      id: 's-h2',
+      uid: 'uid-h2',
+      apellido: 'PAROLA',
+      nombre: 'LUCAS',
+      estado: 'activo',
+      actividadId: 'HOCKEY',
+      nacimiento: '2010-05-01', // Hockey Cadete -> adicional $13.500
+      grupoFamiliarId: 'gf-1',
+      grupoFamiliarRol: 'asociado',
+      grupoFamiliarTitularId: 's-tit'
+    }
+    const libre = {
+      id: 's-libre',
+      apellido: 'GOMEZ',
+      nombre: 'ANA',
+      estado: 'activo',
+      actividadId: 'ADHERENTE',
+      grupoFamiliarId: ''
+    }
+
+    expect(esTitularGrupoFamiliar(titular)).toBe(true)
+    expect(esIntegranteAsociadoGrupo(hijaHockeyInf)).toBe(true)
+
+    // Un socio asociado en gf-1 NO puede ser cabeza de otro grupo
+    const invalidoCabeza = validarComposicionGrupoFamiliar({
+      titularSocio: hijaHockeyInf,
+      asociadosSocios: [libre],
+      grupoIdActual: null
+    })
+    expect(invalidoCabeza.valid).toBe(false)
+    expect(invalidoCabeza.errors[0]).toContain('ya forma parte de otro grupo familiar')
+
+    // Un titular de gf-1 NO puede agregarse como asociado de otro grupo
+    const invalidoAsociado = validarComposicionGrupoFamiliar({
+      titularSocio: libre,
+      asociadosSocios: [titular],
+      grupoIdActual: null
+    })
+    expect(invalidoAsociado.valid).toBe(false)
+
+    // Cálculo cuota familiar: Base $91.000 + $7.500 (Infantil Hockey) + $13.500 (Cadete Hockey) = $112.000
+    const calcEf = calcularCuotaGrupoFamiliar({
+      titular,
+      asociados: [hijaHockeyInf, hijoHockeyCad],
+      tarifasMap,
+      anioReferencia: 2026,
+      metodoPago: 'EFECTIVO_TRANSFERENCIA'
+    })
+    expect(calcEf.baseGrupo).toBe(91000)
+    expect(calcEf.totalAdicionales).toBe(21000)
+    expect(calcEf.totalFinal).toBe(112000)
+    expect(calcEf.integrantesUids).toEqual(['uid-tit', 'uid-h1', 'uid-h2'])
+
+    const calcTc = calcularCuotaGrupoFamiliar({
+      titular,
+      asociados: [hijaHockeyInf, hijoHockeyCad],
+      tarifasMap,
+      anioReferencia: 2026,
+      metodoPago: 'TARJETA_CREDITO'
+    })
+    expect(calcTc.totalFinal).toBe(100800) // 112.000 * 0.9
+
+    // Facturación Masiva: emite solo al titular ($112.000) y al socio libre ($21.000); omite los 2 asociados
+    const plan = planificarFacturacionMasiva({
+      socios: [titular, hijaHockeyInf, hijoHockeyCad, libre],
+      cuotasDelPeriodo: [],
+      tarifasMap,
+      anio: 2026,
+      mes: '05'
+    })
+    expect(plan.aEmitir.map((x) => x.socioId)).toEqual(['s-libre', 's-tit'])
+    expect(plan.cubiertosPorGrupo.map((x) => x.id)).toEqual(['s-h1', 's-h2'])
+    expect(plan.totalMontoProyectado).toBe(112000 + 21000)
   })
 })

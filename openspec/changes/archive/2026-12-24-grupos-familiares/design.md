@@ -1,0 +1,7 @@
+# Design: grupos-familiares
+
+## Architecture Decisions
+1. **Colección `grupos_familiares` + referencias sincronizadas en `socios/{id}`:** Cada grupo almacena `titularSocioId`, `asociadosIds`, `integrantesIds` e `integrantesUids`; cada socio almacena `grupoFamiliarId`, `grupoFamiliarRol` (`'titular' | 'asociado'`), `grupoFamiliarTitularId`. Todas las altas/ediciones/disoluciones corren en un `writeBatch` atómico tras revalidar exclusividad contra Firestore.
+2. **Tarifa familiar data-driven (`Base + adicionales deportivos`):** `calcularCuotaGrupoFamiliar()` suma `tarifasMap.GRUPO_FAMILIAR.montoBase` (`$91.000`) más `tarifasMap[tarifaDeportiva].montoAdicional` por cada integrante activo del grupo (titular + asociados), aplicando el `planPago` del titular. Al guardar `detalleGrupoFamiliar` en la cuota, `calcularMontoCuotaActualizado()` aplica la Regla de Oro recalculando con las tarifas vigentes al momento de cobrar.
+3. **Acceso de asociados a la deuda familiar en `/dashboard`:** Las cuotas familiares incluyen `integrantesUids: [titularUid, ...asociadosUids]`. En `firestore.rules`, `cuotas` permite `read` cuando `request.auth.uid in resource.data.integrantesUids`, y `CuotaService.listByUid(uid)` combina las consultas `uid == uid` y `integrantesUids array-contains uid`.
+4. **Backup cubierto:** `grupos_familiares` se agrega a `BACKUP_COLLECTIONS` en `backupSerializer.js` (validado por el test guardia contra `firestore.rules`).
