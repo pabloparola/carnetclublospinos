@@ -15,6 +15,9 @@ import { Socio } from '@/modules/carnet/models/Socio'
 import { SocioService } from '@/modules/carnet/services/SocioService'
 import { DniRegistryService, normalizeDni } from '@/modules/carnet/services/DniRegistryService'
 import { getActividadMeta } from '@/modules/carnet/constants/actividades'
+import { normalizePlanPago } from '@/modules/caja/utils/cuotasCalculator'
+import { CuotaService } from '@/modules/caja/services/CuotaService'
+import { TarifaService } from '@/modules/caja/services/TarifaService'
 import { MailService } from '@/services/mail/MailService'
 
 const sociosCollection = collection(db, 'socios')
@@ -156,6 +159,8 @@ export class AdminSocioService {
 
     const actividadId = String(data?.actividadId || '').trim().toUpperCase()
     const actividadMeta = getActividadMeta(actividadId)
+    const oldPlanPago = normalizePlanPago(existingSocio?.planPago)
+    const newPlanPago = normalizePlanPago(data?.planPago ?? existingSocio?.planPago)
 
     const payload = {
       nombre,
@@ -167,6 +172,7 @@ export class AdminSocioService {
       actividadId,
       permiteDeporte: actividadMeta ? actividadMeta.permiteDeporte : true,
       cobraCuota: actividadMeta ? actividadMeta.cobraCuota : true,
+      planPago: newPlanPago,
       codigo,
       estado: data?.estado || 'pendiente_aprobacion'
     }
@@ -202,7 +208,22 @@ export class AdminSocioService {
       if (newDni) await DniRegistryService.reserve(newDni, { socioId, uid: existingSocio?.uid || '' })
     }
 
-    return SocioService.getById(socioId)
+    const updatedSocio = await SocioService.getById(socioId)
+    if (newPlanPago !== oldPlanPago && updatedSocio) {
+      try {
+        const tarifasMap = await TarifaService.getTarifasMap()
+        await CuotaService.cambiarPlanPagoSocio({
+          socio: updatedSocio,
+          nuevoPlanPago: newPlanPago,
+          tarifasMap,
+          skipSocioUpdate: true
+        })
+      } catch (e) {
+        console.warn('No se pudieron migrar las cuotas impagas al nuevo plan', e)
+      }
+    }
+
+    return updatedSocio
   }
 
   /**
@@ -282,6 +303,7 @@ export class AdminSocioService {
       actividadId,
       permiteDeporte: actividadMeta ? actividadMeta.permiteDeporte : true,
       cobraCuota: actividadMeta ? actividadMeta.cobraCuota : true,
+      planPago: normalizePlanPago(data?.planPago),
       codigo,
       estado,
       uid,

@@ -19,9 +19,10 @@ export class Socio {
     foto = '',
     fotoAprobada = '',
 
-    // Actividad / estado
+    // Actividad / estado / plan de pago
     actividadId = '',
     estado = 'activo',
+    planPago = 'EFECTIVO_TRANSFERENCIA',
 
     // Autenticación
     uid = '',
@@ -49,6 +50,7 @@ export class Socio {
 
     this.actividadId = actividadId
     this.estado = estado
+    this.planPago = planPago || 'EFECTIVO_TRANSFERENCIA'
 
     this.uid = uid
     this.password = password

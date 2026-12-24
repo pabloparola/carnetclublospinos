@@ -25,6 +25,7 @@ import {
 } from 'lucide-vue-next'
 import { AdminSocioService, INITIAL_SOCIO_NUMBER } from '../services/AdminSocioService'
 import { ACTIVIDADES_PRINCIPALES, esColaborador } from '@/modules/carnet/constants/actividades'
+import { METODOS_PAGO, normalizePlanPago } from '@/modules/caja/utils/cuotasCalculator'
 import { PERMISSIONS } from '@/services/auth/permissions'
 import { useUserAccess } from '@/stores/user/useUserAccess'
 
@@ -222,6 +223,7 @@ function abrirCreacion() {
     mail: '',
     telefono: '',
     actividadId: firstAct,
+    planPago: 'EFECTIVO_TRANSFERENCIA',
     codigo: canActivate ? String(siguienteNumero.value) : '',
     estado: canActivate ? 'activo' : 'pendiente_aprobacion',
     password: ''
@@ -267,6 +269,7 @@ function abrirEdicion(socio) {
     mail: socio.mail || '',
     telefono: socio.telefono || '',
     actividadId: socio.actividadId || '',
+    planPago: normalizePlanPago(socio.planPago),
     codigo: socio.codigo || '',
     estado: socio.estado || 'pendiente_aprobacion'
   }
@@ -783,6 +786,17 @@ onMounted(() => {
                 </p>
               </div>
               <div>
+                <label class="mb-1 block text-xs font-semibold text-slate-700">Plan de pago habitual</label>
+                <select
+                  v-model="createForm.planPago"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+                >
+                  <option v-for="m in Object.values(METODOS_PAGO)" :key="m.id" :value="m.id">
+                    {{ m.label }}
+                  </option>
+                </select>
+              </div>
+              <div>
                 <label class="mb-1 block text-xs font-semibold text-slate-700">Estado inicial</label>
                 <select
                   v-model="createForm.estado"
@@ -933,17 +947,33 @@ onMounted(() => {
               </div>
             </div>
 
-            <div>
-              <label class="mb-1 block text-xs font-semibold text-slate-700">Estado</label>
-              <select
-                v-model="editForm.estado"
-                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
-              >
-                <option value="pendiente_aprobacion">pendiente_aprobacion</option>
-                <option value="activo">activo</option>
-                <option value="baja">baja</option>
-                <option value="rechazado">rechazado</option>
-              </select>
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label class="mb-1 block text-xs font-semibold text-slate-700">Plan de pago habitual</label>
+                <select
+                  v-model="editForm.planPago"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+                >
+                  <option v-for="m in Object.values(METODOS_PAGO)" :key="m.id" :value="m.id">
+                    {{ m.label }}
+                  </option>
+                </select>
+                <p class="mt-1 text-[11px] text-slate-500">
+                  Si cambiás el plan, todas las cuotas impagas del socio pasan automáticamente al nuevo plan.
+                </p>
+              </div>
+              <div>
+                <label class="mb-1 block text-xs font-semibold text-slate-700">Estado</label>
+                <select
+                  v-model="editForm.estado"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+                >
+                  <option value="pendiente_aprobacion">pendiente_aprobacion</option>
+                  <option value="activo">activo</option>
+                  <option value="baja">baja</option>
+                  <option value="rechazado">rechazado</option>
+                </select>
+              </div>
             </div>
 
             <div class="flex justify-end gap-2 border-t border-slate-100 pt-4">

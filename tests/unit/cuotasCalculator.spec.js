@@ -10,6 +10,9 @@ import {
   evaluarEstadoDeudaSocio,
   getProximaCuotaCobrable,
   isCuotaCancelada,
+  normalizePlanPago,
+  planIncluyeMes,
+  planificarFacturacionMasiva,
   puedeAnularCobro,
   resolverTarifaCodigoSocio
 } from '@/modules/caja/utils/cuotasCalculator'
@@ -345,5 +348,52 @@ describe('cuotasCalculator (tarifas 2026, descuentos, Colaborador y Regla de Oro
     // CSV: tipo AJUSTE con Importe Efectivo = 0, responsable y motivo
     const csv = buildPlanillaImputadaCSV(soloAjustes.rows)
     expect(csv).toContain('AJUSTE;2026-12-24;2026-12-24;2026-10;1001;35111222;PEREZ, JUAN;Infantil (Rugby);Ajuste / Excepción ($0);15000;15000;0;;CARLOS CAJERO (cajero@lospinos.com);Accidente deportivo en recuperación')
+  })
+
+  it('planifica la facturación masiva respetando calendario por planPago (Ene/Dic solo Tarjeta, Feb–Nov ambos) e idempotencia', () => {
+    expect(normalizePlanPago('')).toBe('EFECTIVO_TRANSFERENCIA')
+    expect(normalizePlanPago('TARJETA_CREDITO')).toBe('TARJETA_CREDITO')
+    expect(planIncluyeMes('EFECTIVO_TRANSFERENCIA', '01')).toBe(false)
+    expect(planIncluyeMes('EFECTIVO_TRANSFERENCIA', '12')).toBe(false)
+    expect(planIncluyeMes('EFECTIVO_TRANSFERENCIA', '05')).toBe(true)
+    expect(planIncluyeMes('TARJETA_CREDITO', '01')).toBe(true)
+    expect(planIncluyeMes('TARJETA_CREDITO', '12')).toBe(true)
+
+    const socios = [
+      { id: 's-ef', apellido: 'PEREZ', nombre: 'JUAN', estado: 'activo', actividadId: 'RUGBY', nacimiento: '2015-03-01', planPago: 'EFECTIVO_TRANSFERENCIA' },
+      { id: 's-tc', apellido: 'GOMEZ', nombre: 'ANA', estado: 'activo', actividadId: 'RUGBY', nacimiento: '2015-03-01', planPago: 'TARJETA_CREDITO' },
+      { id: 's-ya', apellido: 'RUIZ', nombre: 'LUIS', estado: 'activo', actividadId: 'ADHERENTE', planPago: 'TARJETA_CREDITO' },
+      { id: 's-col', apellido: 'COLAB', nombre: 'MARIA', estado: 'activo', actividadId: 'COLABORADOR', cobraCuota: false },
+      { id: 's-baja', apellido: 'BAJA', nombre: 'PEDRO', estado: 'baja', actividadId: 'ADHERENTE' }
+    ]
+
+    // Enero: solo Tarjeta sin emitir ('s-tc'); 's-ef' queda fuera de calendario; 's-ya' ya emitido
+    const planEnero = planificarFacturacionMasiva({
+      socios,
+      cuotasDelPeriodo: [{ id: 's-ya_2026-01', socioId: 's-ya', periodo: '2026-01', estado: 'pendiente' }],
+      tarifasMap,
+      anio: 2026,
+      mes: '01'
+    })
+    expect(planEnero.esMesSoloTarjeta).toBe(true)
+    expect(planEnero.aEmitir.map((x) => x.socioId)).toEqual(['s-tc'])
+    expect(planEnero.aEmitir[0].montoOriginal).toBe(13500) // Rugby Infantil -10%
+    expect(planEnero.fueraCalendario.map((x) => x.id)).toEqual(['s-ef'])
+    expect(planEnero.yaEmitidos.map((x) => x.id)).toEqual(['s-ya'])
+    expect(planEnero.exentos.map((x) => x.id)).toEqual(['s-col'])
+    expect(planEnero.inactivos.map((x) => x.id)).toEqual(['s-baja'])
+
+    // Mayo: emite tanto Efectivo como Tarjeta (excepto los ya emitidos/exentos/inactivos)
+    const planMayo = planificarFacturacionMasiva({
+      socios,
+      cuotasDelPeriodo: [],
+      tarifasMap,
+      anio: 2026,
+      mes: '05'
+    })
+    expect(planMayo.esMesSoloTarjeta).toBe(false)
+    expect(planMayo.aEmitir).toHaveLength(3)
+    expect(planMayo.fueraCalendario).toHaveLength(0)
+    expect(planMayo.totalMontoProyectado).toBe(15000 + 13500 + 18900) // 15k Ef + 13.5k TC + 21k*0.9 TC
   })
 })

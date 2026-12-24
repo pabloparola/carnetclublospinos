@@ -9,6 +9,10 @@ const mockListTarifas = vi.hoisted(() => vi.fn())
 const mockListCuotasSocio = vi.hoisted(() => vi.fn())
 const mockListPagadas = vi.hoisted(() => vi.fn())
 const mockListAnulaciones = vi.hoisted(() => vi.fn())
+const mockListByPeriodo = vi.hoisted(() => vi.fn())
+const mockListFacturaciones = vi.hoisted(() => vi.fn())
+const mockCambiarPlanPago = vi.hoisted(() => vi.fn())
+const mockGenerarFacturacionMasiva = vi.hoisted(() => vi.fn())
 const mockRegistrarPago = vi.hoisted(() => vi.fn())
 const mockAjustarCuota = vi.hoisted(() => vi.fn())
 const mockAnularPago = vi.hoisted(() => vi.fn())
@@ -55,6 +59,10 @@ vi.mock('@/modules/caja/services/CuotaService', () => ({
     listBySocioId: (...args) => mockListCuotasSocio(...args),
     listPagadas: (...args) => mockListPagadas(...args),
     listAnulaciones: (...args) => mockListAnulaciones(...args),
+    listByPeriodo: (...args) => mockListByPeriodo(...args),
+    listFacturaciones: (...args) => mockListFacturaciones(...args),
+    cambiarPlanPagoSocio: (...args) => mockCambiarPlanPago(...args),
+    generarFacturacionMasiva: (...args) => mockGenerarFacturacionMasiva(...args),
     generarCuotasSocio: vi.fn(),
     registrarPago: (...args) => mockRegistrarPago(...args),
     ajustarCuota: (...args) => mockAjustarCuota(...args),
@@ -164,6 +172,8 @@ describe('CajaDashboard.vue (funcional)', () => {
         fechaPago: todayStr
       }
     ])
+    mockListByPeriodo.mockResolvedValue([])
+    mockListFacturaciones.mockResolvedValue([])
     mockListAnulaciones.mockResolvedValue([
       {
         id: 'anul-1',
@@ -458,5 +468,81 @@ describe('CajaDashboard.vue (funcional)', () => {
     expect(wrapper.text()).toContain('Ajuste • No suma ($0)')
     expect(wrapper.text()).toContain('Socio accidentado en recuperación médica')
     expect(wrapper.text()).toMatch(/Total Imputado.*28\.500/)
+  })
+
+  it('permite cambiar el plan de pago del socio migrando cuotas impagas y ejecutar facturación masiva mensual', async () => {
+    mockCambiarPlanPago.mockResolvedValue({
+      socioActualizado: {
+        id: 's1',
+        apellido: 'PEREZ',
+        nombre: 'JUAN',
+        dni: '35111222',
+        codigo: '1001',
+        actividadId: 'RUGBY',
+        nacimiento: '2015-03-01',
+        planPago: 'TARJETA_CREDITO',
+        estado: 'activo'
+      },
+      cuotasActualizadas: [
+        {
+          id: 's1_2025-11',
+          periodo: '2025-11',
+          tarifaCodigo: 'RUGBY_INFANTIL',
+          tarifaNombre: 'Infantil (Rugby)',
+          montoOriginal: 13500,
+          metodoPago: 'TARJETA_CREDITO',
+          estado: 'pendiente'
+        }
+      ],
+      cantidadActualizadas: 1
+    })
+    mockGenerarFacturacionMasiva.mockResolvedValue({
+      periodo: '2026-05',
+      createdCount: 1,
+      skippedCount: 1,
+      totalMontoProyectado: 13500,
+      facturacion: { id: 'f-1' }
+    })
+
+    const wrapper = mount(CajaDashboard)
+    await flushPromises()
+
+    // 1. Cambiar plan de pago de s1 a Tarjeta de Crédito
+    const socioBtn = wrapper.findAll('button').find((b) => b.text().includes('PEREZ, JUAN'))
+    await socioBtn.trigger('click')
+    await flushPromises()
+
+    const planSelect = wrapper.findAll('select')[0]
+    await planSelect.setValue('TARJETA_CREDITO')
+    await flushPromises()
+
+    const cambiarPlanBtn = wrapper.findAll('button').find((b) => b.text().includes('Cambiar plan y migrar impagas'))
+    await cambiarPlanBtn.trigger('click')
+    await flushPromises()
+
+    expect(mockCambiarPlanPago).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('Se actualizaron 1 cuota(s) impaga(s) al nuevo plan')
+
+    // 2. Ir a pestaña Facturación Masiva, elegir Mayo y confirmar emisión
+    const factTab = wrapper.findAll('button').find((b) => b.text().includes('Facturación Masiva'))
+    await factTab.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Facturación Masiva Mensual')
+    const mesSelect = wrapper.findAll('select').find((s) => s.text().includes('Mayo'))
+    await mesSelect.setValue('05')
+    await flushPromises()
+
+    const emitirBtn = wrapper.findAll('button').find((b) => b.text().includes('Emitir 1 cuota(s)'))
+    await emitirBtn.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Confirmar Facturación Masiva')
+    const confirmEmitBtn = wrapper.findAll('button').find((b) => b.text().includes('Confirmar y emitir'))
+    await confirmEmitBtn.trigger('click')
+    await flushPromises()
+
+    expect(mockGenerarFacturacionMasiva).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('Facturación masiva 2026-05 completada: 1 cuota(s) emitida(s)')
   })
 })

@@ -18,9 +18,12 @@ import {
   getProximaCuotaCobrable,
   isCuotaCancelada,
   isSocioExentoCuota,
+  normalizePlanPago,
+  planificarFacturacionMasiva,
   puedeAnularCobro,
   resolverTarifaCodigoSocio
 } from '../utils/cuotasCalculator'
+import { chunkOperations } from '@/modules/admin/utils/backupSerializer'
 import { generateComprobanteCodigo } from '../utils/comprobanteUtils'
 import { COMPROBANTES_COLLECTION, ComprobanteService } from './ComprobanteService'
 import { ROLES, hasRole } from '@/services/auth/permissions'
@@ -28,6 +31,7 @@ import { ROLES, hasRole } from '@/services/auth/permissions'
 export const CUOTAS_COLLECTION = 'cuotas'
 export const ANULACIONES_COLLECTION = 'anulaciones_cuotas'
 export const AJUSTES_COLLECTION = 'ajustes_cuotas'
+export const FACTURACIONES_COLLECTION = 'facturaciones_mensuales'
 
 function mapCuota(snap) {
   return {
@@ -78,6 +82,232 @@ export class CuotaService {
         if (byFecha !== 0) return byFecha
         return String(b.periodo || '').localeCompare(String(a.periodo || ''))
       })
+  }
+
+  static async listByPeriodo(periodo) {
+    if (!periodo) return []
+    const q = query(collection(db, CUOTAS_COLLECTION), where('periodo', '==', String(periodo).trim()))
+    const snap = await getDocs(q)
+    return snap.docs.map(mapCuota)
+  }
+
+  static async listFacturaciones() {
+    const snap = await getDocs(collection(db, FACTURACIONES_COLLECTION))
+    return snap.docs
+      .map(mapCuota)
+      .sort((a, b) => {
+        const byFecha = String(b.fechaEjecucion || '').localeCompare(String(a.fechaEjecucion || ''))
+        if (byFecha !== 0) return byFecha
+        return String(b.periodo || '').localeCompare(String(a.periodo || ''))
+      })
+  }
+
+  /**
+   * Cambia el plan de pago habitual del socio (`EFECTIVO_TRANSFERENCIA` <-> `TARJETA_CREDITO`)
+   * y migra automáticamente TODAS sus cuotas `pendiente` al nuevo plan/importe vigente.
+   * Las cuotas `pagada` y `ajustada` permanecen intactas.
+   */
+  static async cambiarPlanPagoSocio({
+    socio,
+    nuevoPlanPago,
+    tarifasMap = {},
+    skipSocioUpdate = false
+  }) {
+    if (!socio?.id) throw new Error('Socio inválido para cambiar plan de pago.')
+    const planId = normalizePlanPago(nuevoPlanPago)
+    const cuotas = await this.listBySocioId(socio.id)
+    const pendientes = cuotas.filter((c) => c && !isCuotaCancelada(c))
+
+    const ops = []
+    if (!skipSocioUpdate) {
+      ops.push({
+        type: 'socio',
+        ref: doc(db, 'socios', socio.id),
+        data: {
+          planPago: planId,
+          updatedAt: serverTimestamp()
+        }
+      })
+    }
+
+    const cuotasActualizadas = []
+    for (const c of cuotas) {
+      if (isCuotaCancelada(c)) {
+        cuotasActualizadas.push(c)
+        continue
+      }
+      const tarifa = tarifasMap[c.tarifaCodigo]
+      const nuevoMontoOriginal = tarifa
+        ? calcularImporteTarifa(tarifa, planId)
+        : Number(c.montoOriginal ?? 0)
+      ops.push({
+        type: 'cuota',
+        ref: doc(db, CUOTAS_COLLECTION, c.id),
+        data: {
+          metodoPago: planId,
+          montoOriginal: nuevoMontoOriginal,
+          updatedAt: serverTimestamp()
+        }
+      })
+      cuotasActualizadas.push({
+        ...c,
+        metodoPago: planId,
+        montoOriginal: nuevoMontoOriginal
+      })
+    }
+
+    const chunks = chunkOperations(ops, 400)
+    for (const chunk of chunks) {
+      const batch = writeBatch(db)
+      for (const op of chunk) {
+        batch.update(op.ref, op.data)
+      }
+      await batch.commit()
+    }
+
+    return {
+      socioActualizado: {
+        ...socio,
+        planPago: planId
+      },
+      cuotasActualizadas,
+      cantidadActualizadas: pendientes.length
+    }
+  }
+
+  /**
+   * Emite la facturación masiva mensual para el período `YYYY-MM` respetando:
+   * - Solo socios `activo` no exentos.
+   * - Calendario de cada socio según su `planPago` (Ene/Dic solo Tarjeta; Feb–Nov todos).
+   * - 100% idempotente (omite socios que ya tengan cuota emitida en ese período).
+   * - Escritura en lotes de hasta 400 docs + registro inmutable en `facturaciones_mensuales`.
+   */
+  static async generarFacturacionMasiva({
+    socios = [],
+    anio = new Date().getFullYear(),
+    mes = String(new Date().getMonth() + 1).padStart(2, '0'),
+    actividadFiltro = '',
+    tarifasMap = {},
+    operador = null,
+    userRoles = [],
+    onProgress = null
+  }) {
+    if (!operador?.uid) {
+      throw new Error('No se pudo identificar el usuario que ejecuta la facturación masiva.')
+    }
+
+    const mm = String(mes).padStart(2, '0')
+    const periodo = `${Number(anio)}-${mm}`
+    const existentes = await this.listByPeriodo(periodo)
+
+    const plan = planificarFacturacionMasiva({
+      socios,
+      cuotasDelPeriodo: existentes,
+      tarifasMap,
+      anio: Number(anio),
+      mes: mm,
+      actividadFiltro
+    })
+
+    if (plan.aEmitir.length === 0) {
+      return {
+        periodo,
+        createdCount: 0,
+        skippedCount:
+          plan.yaEmitidos.length +
+          plan.fueraCalendario.length +
+          plan.exentos.length +
+          plan.inactivos.length,
+        totalMontoProyectado: 0,
+        plan,
+        facturacion: null
+      }
+    }
+
+    const chunks = chunkOperations(plan.aEmitir, 400)
+    for (let i = 0; i < chunks.length; i += 1) {
+      if (typeof onProgress === 'function') {
+        onProgress({ batchIndex: i + 1, totalBatches: chunks.length })
+      }
+      const batch = writeBatch(db)
+      for (const item of chunks[i]) {
+        const s = item.socio
+        batch.set(
+          doc(db, CUOTAS_COLLECTION, item.docId),
+          {
+            socioId: s.id,
+            uid: s.uid || '',
+            socioNombre: item.socioNombre,
+            socioDni: s.dni || '',
+            socioCodigo: s.codigo || '',
+            socioMail: s.mail || '',
+            socioTelefono: s.telefono || '',
+            tarifaCodigo: item.tarifaCodigo,
+            tarifaNombre: item.tarifaNombre,
+            periodo: item.periodo,
+            anio: item.anio,
+            mes: item.mes,
+            montoOriginal: item.montoOriginal,
+            montoPagado: 0,
+            estado: 'pendiente',
+            metodoPago: item.planPago,
+            fechaPago: '',
+            cajeroUid: '',
+            origenEmision: 'masiva',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          },
+          { merge: true }
+        )
+      }
+      await batch.commit()
+    }
+
+    const operadorRol = hasRole(userRoles, ROLES.ADMIN) ? ROLES.ADMIN : ROLES.CAJERO
+    const operadorNombre = operador.nombre || operador.email || operador.uid
+    const todayStr = getLocalDateString()
+
+    const facturacionRef = doc(collection(db, FACTURACIONES_COLLECTION))
+    const facturacionPayload = {
+      periodo,
+      anio: Number(anio),
+      mes: Number(mm),
+      actividadFiltro: String(actividadFiltro || '').trim().toUpperCase() || 'TODAS',
+      fechaEjecucion: todayStr,
+      operadorUid: operador.uid,
+      operadorEmail: operador.email || '',
+      operadorNombre,
+      operadorRol,
+      emitidasCount: plan.aEmitir.length,
+      omitidasYaEmitidas: plan.yaEmitidos.length,
+      omitidasFueraCalendario: plan.fueraCalendario.length,
+      omitidasExentos: plan.exentos.length,
+      omitidasInactivos: plan.inactivos.length,
+      totalMontoProyectado: plan.totalMontoProyectado,
+      resumenPorTarifa: plan.resumenPorTarifa,
+      resumenPorPlan: plan.resumenPorPlan,
+      createdAt: serverTimestamp()
+    }
+
+    const auditBatch = writeBatch(db)
+    auditBatch.set(facturacionRef, facturacionPayload)
+    await auditBatch.commit()
+
+    return {
+      periodo,
+      createdCount: plan.aEmitir.length,
+      skippedCount:
+        plan.yaEmitidos.length +
+        plan.fueraCalendario.length +
+        plan.exentos.length +
+        plan.inactivos.length,
+      totalMontoProyectado: plan.totalMontoProyectado,
+      plan,
+      facturacion: {
+        id: facturacionRef.id,
+        ...facturacionPayload
+      }
+    }
   }
 
   /**

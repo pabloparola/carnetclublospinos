@@ -20,6 +20,12 @@ export const BACKUP_COLLECTIONS = Object.freeze([
     createOnly: true
   },
   {
+    name: 'facturaciones_mensuales',
+    label: 'Facturaciones Mensuales',
+    description: 'Historial inmutable de corridas de facturación masiva mensual (solo agrega faltantes).',
+    createOnly: true
+  },
+  {
     name: 'comprobantes',
     label: 'Comprobantes de Pago',
     description: 'Recibos emitidos con código QR único de verificación y estado vigente/anulado.'

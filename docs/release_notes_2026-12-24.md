@@ -22,3 +22,13 @@
   - **Ajustes / Condonaciones por Excepción (`AJUSTE`):** modal de confirmación con motivo obligatorio (mín. 10 chars), sin emisión de comprobante, auditoría inmutable en `ajustes_cuotas`, visibilidad en Planilla Imputada y CSV con `Importe Efectivo = $0` (no suma a caja), anulación según rol (`cajero` hoy / `admin` cualquiera).
   - **Backup y seguridad:** `comprobantes` y `ajustes_cuotas` agregados a `BACKUP_COLLECTIONS` (validados por el test guardia contra `firestore.rules`), y exclusión de `comprobante-REC-*.pdf` en `.gitignore`.
 - **Estado de verificación:** `PASS` (`npm test` 18/18 archivos / 73/73 tests, `npm run build` OK, `firebase deploy` de `firestore.rules`, Hosting y `sendMailOnCreate` OK).
+
+## Plan de Pago por Socio y Facturación Masiva Mensual
+
+- **Resumen de contexto:** Cierre del cambio archivado `facturacion-masiva-mensual` para emitir cuotas mensuales de forma masiva e idempotente respetando el plan de pago de cada socio.
+- **Cambios principales:**
+  - Campo `planPago` en `Socio` (`EFECTIVO_TRANSFERENCIA` 10 cuotas Feb–Nov por defecto; `TARJETA_CREDITO` 12 cuotas Ene–Dic -10%), editable en `/admin/socios` y en `/caja`.
+  - Migración atómica de impagas (`CuotaService.cambiarPlanPagoSocio`): al cambiar el plan de un socio, todas sus cuotas `pendiente` pasan automáticamente al nuevo plan/importe vigente sin alterar cuotas `pagada` ni `ajustada`.
+  - Pestaña **Facturación Masiva** en `/caja` (`CajaDashboard.vue`, `planificarFacturacionMasiva`, `CuotaService.generarFacturacionMasiva`): selector Año/Mes y actividad, vista previa (dry-run) con desglose por tarifa y omitidos (ya emitidos, fuera de calendario Efectivo en Ene/Dic, exentos, inactivos), confirmación previa, escritura idempotente por lotes de 400 e historial inmutable en `facturaciones_mensuales`.
+  - Seguridad y Backup: permiso acotado a `cajero` en `firestore.rules` para actualizar solo `['planPago', 'updatedAt']` en `socios`, reglas inmutables para `facturaciones_mensuales` e incorporación en `BACKUP_COLLECTIONS` (`createOnly: true`, validado por el test guardia).
+- **Estado de verificación:** `PASS` (`npm test` 18/18 archivos / 75/75 tests, `npm run build` OK, `firebase deploy` de `firestore.rules` y Hosting OK).

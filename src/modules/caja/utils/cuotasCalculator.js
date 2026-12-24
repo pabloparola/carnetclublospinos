@@ -31,19 +31,56 @@ export function puedeAnularCobro(cuota, roles = [], todayStr = getLocalDateStrin
 export const METODOS_PAGO = Object.freeze({
   EFECTIVO_TRANSFERENCIA: {
     id: 'EFECTIVO_TRANSFERENCIA',
-    label: 'Efectivo / Transferencia (10 cuotas)',
+    label: 'Efectivo / Transferencia (10 cuotas • Feb–Nov)',
     cantidadCuotas: 10,
     descuentoPorcentaje: 0,
     meses: ['02', '03', '04', '05', '06', '07', '08', '09', '10', '11']
   },
   TARJETA_CREDITO: {
     id: 'TARJETA_CREDITO',
-    label: 'Tarjeta de Crédito (12 cuotas • 10% desc.)',
+    label: 'Tarjeta de Crédito (12 cuotas • Ene–Dic • 10% desc.)',
     cantidadCuotas: 12,
     descuentoPorcentaje: 10,
     meses: ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12']
   }
 })
+
+export const MESES_NOMBRES = Object.freeze([
+  { value: '01', label: 'Enero' },
+  { value: '02', label: 'Febrero' },
+  { value: '03', label: 'Marzo' },
+  { value: '04', label: 'Abril' },
+  { value: '05', label: 'Mayo' },
+  { value: '06', label: 'Junio' },
+  { value: '07', label: 'Julio' },
+  { value: '08', label: 'Agosto' },
+  { value: '09', label: 'Septiembre' },
+  { value: '10', label: 'Octubre' },
+  { value: '11', label: 'Noviembre' },
+  { value: '12', label: 'Diciembre' }
+])
+
+export function normalizePlanPago(planPago) {
+  const clean = String(planPago || '').trim().toUpperCase()
+  if (clean === 'TARJETA_CREDITO') return 'TARJETA_CREDITO'
+  return 'EFECTIVO_TRANSFERENCIA'
+}
+
+export function getPlanPagoLabel(planPago) {
+  const id = normalizePlanPago(planPago)
+  return METODOS_PAGO[id]?.label || id
+}
+
+/**
+ * Indica si un plan de pago incluye un mes determinado ('01'..'12').
+ * - EFECTIVO_TRANSFERENCIA: 10 cuotas (Febrero a Noviembre: 02..11)
+ * - TARJETA_CREDITO: 12 cuotas (Enero a Diciembre: 01..12)
+ */
+export function planIncluyeMes(planPago, mes) {
+  const plan = METODOS_PAGO[normalizePlanPago(planPago)]
+  const mm = String(mes || '').trim().padStart(2, '0')
+  return Boolean(plan && plan.meses.includes(mm))
+}
 
 export const METODOS_COBRO = Object.freeze({
   EFECTIVO: {
@@ -329,6 +366,131 @@ export function evaluarEstadoDeudaSocio(socio, cuotas = [], tarifasMap = {}, tod
 
 export function buildCuotaDocId(socioId, periodo) {
   return `${socioId}_${String(periodo || '').trim()}`
+}
+
+/**
+ * Planifica (dry-run) la facturación masiva mensual para un período `YYYY-MM`.
+ * Clasifica cada socio en:
+ * - aEmitir: activos, no exentos, sin cuota previa en ese período, y cuyo planPago incluye ese mes.
+ * - yaEmitidos: ya tienen una cuota registrada (pendiente, pagada o ajustada) en ese período.
+ * - fueraCalendario: activos con plan EFECTIVO_TRANSFERENCIA en Enero (01) o Diciembre (12).
+ * - exentos: Colaboradores o cobraCuota === false.
+ * - inactivos: estado !== 'activo' (pendiente_aprobacion, baja, rechazado).
+ */
+export function planificarFacturacionMasiva({
+  socios = [],
+  cuotasDelPeriodo = [],
+  tarifasMap = {},
+  anio = new Date().getFullYear(),
+  mes = String(new Date().getMonth() + 1).padStart(2, '0'),
+  actividadFiltro = ''
+}) {
+  const mm = String(mes).padStart(2, '0')
+  const periodo = `${Number(anio)}-${mm}`
+  const actFilter = String(actividadFiltro || '').trim().toUpperCase()
+
+  const existentesPorSocioId = new Set(
+    (cuotasDelPeriodo || [])
+      .filter((c) => c && String(c.periodo || '') === periodo && c.socioId)
+      .map((c) => c.socioId)
+  )
+
+  const aEmitir = []
+  const yaEmitidos = []
+  const fueraCalendario = []
+  const exentos = []
+  const inactivos = []
+  const resumenPorTarifaMap = new Map()
+  const resumenPorPlan = {
+    EFECTIVO_TRANSFERENCIA: { cantidad: 0, total: 0 },
+    TARJETA_CREDITO: { cantidad: 0, total: 0 }
+  }
+
+  let totalMontoProyectado = 0
+
+  for (const socio of socios || []) {
+    if (!socio?.id) continue
+    if (actFilter && String(socio.actividadId || '').trim().toUpperCase() !== actFilter) {
+      continue
+    }
+
+    if (socio.estado !== 'activo') {
+      inactivos.push(socio)
+      continue
+    }
+
+    if (isSocioExentoCuota(socio)) {
+      exentos.push(socio)
+      continue
+    }
+
+    if (existentesPorSocioId.has(socio.id)) {
+      yaEmitidos.push(socio)
+      continue
+    }
+
+    const planPago = normalizePlanPago(socio.planPago)
+    if (!planIncluyeMes(planPago, mm)) {
+      fueraCalendario.push(socio)
+      continue
+    }
+
+    const tarifaCodigo = resolverTarifaCodigoSocio(socio, Number(anio))
+    const tarifa = tarifasMap[tarifaCodigo]
+    if (!tarifa) continue
+
+    const montoOriginal = calcularImporteTarifa(tarifa, planPago)
+    totalMontoProyectado += montoOriginal
+
+    aEmitir.push({
+      docId: buildCuotaDocId(socio.id, periodo),
+      socio,
+      socioId: socio.id,
+      socioNombre: `${socio.apellido || ''}, ${socio.nombre || ''}`.trim(),
+      socioCodigo: socio.codigo || '',
+      socioDni: socio.dni || '',
+      actividadId: socio.actividadId || '',
+      planPago,
+      tarifaCodigo,
+      tarifaNombre: tarifa.nombre || tarifaCodigo,
+      periodo,
+      anio: Number(anio),
+      mes: Number(mm),
+      montoOriginal
+    })
+
+    if (!resumenPorTarifaMap.has(tarifaCodigo)) {
+      resumenPorTarifaMap.set(tarifaCodigo, {
+        codigo: tarifaCodigo,
+        nombre: tarifa.nombre || tarifaCodigo,
+        cantidad: 0,
+        total: 0
+      })
+    }
+    const bucket = resumenPorTarifaMap.get(tarifaCodigo)
+    bucket.cantidad += 1
+    bucket.total += montoOriginal
+
+    resumenPorPlan[planPago].cantidad += 1
+    resumenPorPlan[planPago].total += montoOriginal
+  }
+
+  aEmitir.sort((a, b) => a.socioNombre.localeCompare(b.socioNombre, 'es'))
+
+  return {
+    periodo,
+    anio: Number(anio),
+    mes: mm,
+    esMesSoloTarjeta: mm === '01' || mm === '12',
+    aEmitir,
+    yaEmitidos,
+    fueraCalendario,
+    exentos,
+    inactivos,
+    totalMontoProyectado,
+    resumenPorTarifa: Array.from(resumenPorTarifaMap.values()),
+    resumenPorPlan
+  }
 }
 
 /**

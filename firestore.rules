@@ -61,6 +61,7 @@ service cloud.firestore {
         );
       allow update: if isAdminOrStaff()
         || (hasRole('manager') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['categoria', 'categoriasHabilitadas', 'actividadId']))
+        || (hasRole('cajero') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['planPago', 'updatedAt']))
         || (
           isSignedIn()
           && resource.data.uid == request.auth.uid
@@ -114,6 +115,14 @@ service cloud.firestore {
       allow read: if hasAnyRole(['admin', 'administrativo', 'cajero']);
       allow create: if isAdmin()
         || (hasRole('cajero') && request.resource.data.ajustadoPorUid == request.auth.uid);
+      allow update, delete: if false;
+    }
+
+    // Registro inmutable de corridas de facturación masiva mensual
+    match /facturaciones_mensuales/{facturacionId} {
+      allow read: if hasAnyRole(['admin', 'administrativo', 'cajero']);
+      allow create: if isAdmin()
+        || (hasRole('cajero') && request.resource.data.operadorUid == request.auth.uid);
       allow update, delete: if false;
     }
 
