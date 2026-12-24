@@ -1,0 +1,1216 @@
+<script setup>
+import { computed, onMounted, ref } from 'vue'
+import { RouterLink } from 'vue-router'
+import { auth } from '@/firebase'
+import {
+  Wallet,
+  Receipt,
+  CreditCard,
+  FileSpreadsheet,
+  Download,
+  Search,
+  CheckCircle2,
+  AlertCircle,
+  RefreshCw,
+  Save,
+  Sparkles,
+  Users,
+  PlusCircle,
+  Ban
+} from 'lucide-vue-next'
+import { PERMISSIONS } from '@/services/auth/permissions'
+import { useUserAccess } from '@/stores/user/useUserAccess'
+import { SocioService } from '@/modules/carnet/services/SocioService'
+import { TarifaService } from '../services/TarifaService'
+import { CuotaService } from '../services/CuotaService'
+import {
+  METODOS_PAGO,
+  METODOS_COBRO,
+  buildPlanillaImputadaCSV,
+  buildResumenPlanillaImputada,
+  calcularImporteTarifa,
+  calcularMontoCuotaActualizado,
+  clasificarCuotaImpaga,
+  evaluarEstadoDeudaSocio,
+  formatARS,
+  getLocalDateString,
+  getMetodoPagoLabel,
+  isSocioExentoCuota,
+  puedeAnularCobro,
+  resolverTarifaCodigoSocio
+} from '../utils/cuotasCalculator'
+
+const { can, roles, profile, loadUserAccess } = useUserAccess()
+
+const activeTab = ref('cobranza') // 'cobranza' | 'planilla' | 'tarifas'
+const loading = ref(true)
+const loadingCuotas = ref(false)
+const loadingPlanilla = ref(false)
+const busyAction = ref(false)
+const errorMessage = ref('')
+const successMessage = ref('')
+
+const socios = ref([])
+const tarifas = ref([])
+const tarifasMap = ref({})
+const searchQuery = ref('')
+const selectedSocio = ref(null)
+const cuotasSocio = ref([])
+const cuotasPagadas = ref([])
+const anulaciones = ref([])
+
+const anularTarget = ref(null)
+const anularMotivo = ref('')
+
+const planillaFiltros = ref({
+  fechaDesde: '',
+  fechaHasta: '',
+  periodo: '',
+  metodoPago: '',
+  tipo: '',
+  search: ''
+})
+
+const genAnio = ref(new Date().getFullYear())
+const genMetodoPago = ref('EFECTIVO_TRANSFERENCIA')
+const genTarifaOverride = ref('')
+const cobroMetodoPago = ref('EFECTIVO')
+
+const filteredSocios = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  return socios.value
+    .filter((s) => s.estado !== 'rechazado')
+    .filter((s) => {
+      if (!q) return true
+      const txt = `${s.apellido} ${s.nombre} ${s.dni} ${s.codigo} ${s.mail}`.toLowerCase()
+      return txt.includes(q)
+    })
+    .sort((a, b) =>
+      `${a.apellido || ''} ${a.nombre || ''}`.localeCompare(`${b.apellido || ''} ${b.nombre || ''}`, 'es')
+    )
+})
+
+const selectedTarifaSugerida = computed(() =>
+  selectedSocio.value ? resolverTarifaCodigoSocio(selectedSocio.value, genAnio.value) : null
+)
+
+const selectedDeuda = computed(() =>
+  selectedSocio.value
+    ? evaluarEstadoDeudaSocio(selectedSocio.value, cuotasSocio.value, tarifasMap.value)
+    : {
+        estadoCuenta: 'al_dia',
+        cuotasAdeudadas: [],
+        cuotasAVencer: [],
+        cuotasVencidas: [],
+        cuotasEnMora: [],
+        deudaAVencer: 0,
+        deudaVencida: 0,
+        deudaEnMora: 0,
+        totalAdeudado: 0,
+        tieneDeudaExigible: false
+      }
+)
+
+const cuotasConMonto = computed(() =>
+  cuotasSocio.value.map((c) => {
+    const { categoriaDeuda, mesesAtraso } = clasificarCuotaImpaga(c)
+    return {
+      ...c,
+      categoriaDeuda,
+      mesesAtraso,
+      montoActualizado: calcularMontoCuotaActualizado(c, tarifasMap.value, cobroMetodoPago.value)
+    }
+  })
+)
+
+const sociosById = computed(() => {
+  const map = new Map()
+  for (const s of socios.value) {
+    if (s?.id) map.set(s.id, s)
+  }
+  return map
+})
+
+const cuotasPagadasEnriquecidas = computed(() =>
+  cuotasPagadas.value.map((c) => {
+    const s = sociosById.value.get(c.socioId)
+    return {
+      ...c,
+      socioNombre: c.socioNombre || (s ? `${s.apellido || ''}, ${s.nombre || ''}`.trim() : '—'),
+      socioDni: c.socioDni || s?.dni || '',
+      socioCodigo: c.socioCodigo || s?.codigo || ''
+    }
+  })
+)
+
+const anulacionesEnriquecidas = computed(() =>
+  anulaciones.value.map((a) => {
+    const s = sociosById.value.get(a.socioId)
+    return {
+      ...a,
+      socioNombre: a.socioNombre || (s ? `${s.apellido || ''}, ${s.nombre || ''}`.trim() : '—'),
+      socioDni: a.socioDni || s?.dni || '',
+      socioCodigo: a.socioCodigo || s?.codigo || ''
+    }
+  })
+)
+
+const planillaResumen = computed(() =>
+  buildResumenPlanillaImputada(
+    cuotasPagadasEnriquecidas.value,
+    planillaFiltros.value,
+    anulacionesEnriquecidas.value
+  )
+)
+
+const periodosPlanilla = computed(() => {
+  const set = new Set()
+  for (const c of cuotasPagadas.value) {
+    if (c?.periodo) set.add(c.periodo)
+  }
+  for (const a of anulaciones.value) {
+    if (a?.periodo) set.add(a.periodo)
+  }
+  return Array.from(set).sort((a, b) => b.localeCompare(a))
+})
+
+function puedeAnular(cuota) {
+  return puedeAnularCobro(cuota, roles?.value || [], getLocalDateString())
+}
+
+function abrirModalAnular(cuota) {
+  errorMessage.value = ''
+  successMessage.value = ''
+  anularTarget.value = cuota
+  anularMotivo.value = ''
+}
+
+function cerrarModalAnular() {
+  anularTarget.value = null
+  anularMotivo.value = ''
+}
+
+async function confirmarAnulacion() {
+  if (!anularTarget.value) return
+  errorMessage.value = ''
+  successMessage.value = ''
+  busyAction.value = true
+  try {
+    const operador = {
+      uid: auth.currentUser?.uid || profile?.value?.uid || '',
+      email: auth.currentUser?.email || profile?.value?.mail || '',
+      nombre:
+        profile?.value?.nombre ||
+        auth.currentUser?.displayName ||
+        auth.currentUser?.email ||
+        auth.currentUser?.uid ||
+        ''
+    }
+    const { cuotaRevertida, anulacion } = await CuotaService.anularPago({
+      cuota: anularTarget.value,
+      motivo: anularMotivo.value,
+      operador,
+      userRoles: roles?.value || [],
+      todayStr: getLocalDateString()
+    })
+
+    const idx = cuotasSocio.value.findIndex((c) => c.id === cuotaRevertida.id)
+    if (idx !== -1) cuotasSocio.value[idx] = cuotaRevertida
+    cuotasPagadas.value = cuotasPagadas.value.filter((c) => c.id !== cuotaRevertida.id)
+    anulaciones.value = [anulacion, ...anulaciones.value]
+
+    successMessage.value = `Cobro anulado para período ${cuotaRevertida.periodo} (${formatARS(anulacion.montoAnulado)}). La cuota volvió a estado pendiente y quedó registrada en auditoría.`
+    cerrarModalAnular()
+  } catch (err) {
+    errorMessage.value = err.message || 'No se pudo anular el cobro.'
+  } finally {
+    busyAction.value = false
+  }
+}
+
+async function loadPlanilla() {
+  loadingPlanilla.value = true
+  try {
+    const [pagadasList, anulacionesList] = await Promise.all([
+      CuotaService.listPagadas(),
+      CuotaService.listAnulaciones()
+    ])
+    cuotasPagadas.value = pagadasList
+    anulaciones.value = anulacionesList
+  } catch (err) {
+    errorMessage.value = err.message || 'No se pudo cargar la planilla de cuotas imputadas.'
+  } finally {
+    loadingPlanilla.value = false
+  }
+}
+
+function limpiarFiltrosPlanilla() {
+  planillaFiltros.value = {
+    fechaDesde: '',
+    fechaHasta: '',
+    periodo: '',
+    metodoPago: '',
+    tipo: '',
+    search: ''
+  }
+}
+
+function exportarPlanillaCSV() {
+  const csv = buildPlanillaImputadaCSV(planillaResumen.value.rows)
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  const today = getLocalDateString()
+  link.href = url
+  link.setAttribute('download', `planilla-cuotas-imputadas-${today}.csv`)
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+}
+
+async function loadInitial() {
+  loading.value = true
+  errorMessage.value = ''
+  try {
+    const [sociosList, tarifasList, pagadasList, anulacionesList] = await Promise.all([
+      SocioService.list(),
+      TarifaService.list(),
+      CuotaService.listPagadas(),
+      CuotaService.listAnulaciones()
+    ])
+    socios.value = sociosList
+    tarifas.value = tarifasList.map((t) => ({ ...t }))
+    const map = {}
+    for (const t of tarifasList) map[t.codigo] = { ...t }
+    tarifasMap.value = map
+    cuotasPagadas.value = pagadasList
+    anulaciones.value = anulacionesList
+  } catch (err) {
+    errorMessage.value = err.message || 'No se pudieron cargar los datos de caja.'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function selectSocio(socio) {
+  selectedSocio.value = socio
+  genTarifaOverride.value = resolverTarifaCodigoSocio(socio, genAnio.value) || ''
+  errorMessage.value = ''
+  successMessage.value = ''
+  loadingCuotas.value = true
+  try {
+    cuotasSocio.value = await CuotaService.listBySocioId(socio.id)
+  } catch (err) {
+    errorMessage.value = err.message || 'No se pudieron cargar las cuotas del socio.'
+  } finally {
+    loadingCuotas.value = false
+  }
+}
+
+async function onGenerarCuotas(soloMesActual = false) {
+  if (!selectedSocio.value) return
+  errorMessage.value = ''
+  successMessage.value = ''
+  busyAction.value = true
+  try {
+    const meses = soloMesActual ? [String(new Date().getMonth() + 1).padStart(2, '0')] : null
+    const res = await CuotaService.generarCuotasSocio({
+      socio: selectedSocio.value,
+      anio: Number(genAnio.value),
+      meses,
+      metodoPago: genMetodoPago.value,
+      tarifaCodigoOverride: genTarifaOverride.value || null,
+      tarifasMap: tarifasMap.value
+    })
+    cuotasSocio.value = await CuotaService.listBySocioId(selectedSocio.value.id)
+    successMessage.value = `Se emitieron/actualizaron ${res.createdCount} cuota(s) (${res.tarifaCodigo} • ${formatARS(res.montoOriginal)}).`
+  } catch (err) {
+    errorMessage.value = err.message || 'No se pudieron generar las cuotas.'
+  } finally {
+    busyAction.value = false
+  }
+}
+
+async function onCobrarCuota(cuota) {
+  errorMessage.value = ''
+  successMessage.value = ''
+  busyAction.value = true
+  try {
+    const paid = await CuotaService.registrarPago({
+      cuota,
+      metodoPago: cobroMetodoPago.value,
+      tarifasMap: tarifasMap.value,
+      cajeroUid: auth.currentUser?.uid || '',
+      socio: selectedSocio.value
+    })
+    const idx = cuotasSocio.value.findIndex((c) => c.id === cuota.id)
+    if (idx !== -1) cuotasSocio.value[idx] = paid
+    const pIdx = cuotasPagadas.value.findIndex((c) => c.id === paid.id)
+    if (pIdx !== -1) {
+      cuotasPagadas.value[pIdx] = paid
+    } else {
+      cuotasPagadas.value = [paid, ...cuotasPagadas.value]
+    }
+    successMessage.value = `Pago registrado para período ${paid.periodo}: ${formatARS(paid.montoPagado)} (${getMetodoPagoLabel(paid.metodoPago)}).`
+  } catch (err) {
+    errorMessage.value = err.message || 'No se pudo registrar el pago.'
+  } finally {
+    busyAction.value = false
+  }
+}
+
+async function onGuardarTarifa(tarifa) {
+  errorMessage.value = ''
+  successMessage.value = ''
+  busyAction.value = true
+  try {
+    const saved = await TarifaService.saveTarifa(tarifa)
+    tarifasMap.value = {
+      ...tarifasMap.value,
+      [saved.codigo]: { ...saved }
+    }
+    successMessage.value = `Tarifa "${saved.nombre}" actualizada a ${formatARS(saved.montoBase + saved.montoAdicional)}.`
+  } catch (err) {
+    errorMessage.value = err.message || 'No se pudo guardar la tarifa.'
+  } finally {
+    busyAction.value = false
+  }
+}
+
+async function onSeedTarifas() {
+  errorMessage.value = ''
+  successMessage.value = ''
+  busyAction.value = true
+  try {
+    const list = await TarifaService.seedDefaultTarifas()
+    tarifas.value = list.map((t) => ({ ...t }))
+    const map = {}
+    for (const t of list) map[t.codigo] = { ...t }
+    tarifasMap.value = map
+    successMessage.value = 'Tarifas base Enero 2026 cargadas en Firestore.'
+  } catch (err) {
+    errorMessage.value = err.message || 'No se pudieron inicializar las tarifas base.'
+  } finally {
+    busyAction.value = false
+  }
+}
+
+onMounted(async () => {
+  if (auth.currentUser) {
+    await loadUserAccess(auth.currentUser)
+  }
+  await loadInitial()
+})
+</script>
+
+<template>
+  <section class="min-h-screen bg-slate-50 px-4 py-6 sm:px-6 lg:px-8">
+    <div class="mx-auto max-w-6xl space-y-5">
+      <header class="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+        <div class="flex items-start gap-3">
+          <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-900 text-white">
+            <Wallet class="h-5 w-5" />
+          </div>
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-wider text-emerald-800">
+              Tesorería • Cobranzas
+            </p>
+            <h1 class="text-xl font-bold text-slate-900 sm:text-2xl">
+              Caja, Tarifas y Cuotas
+            </h1>
+            <p class="text-sm text-slate-600">
+              Regla de Oro activa: las cuotas impagas se actualizan automáticamente al valor de la tarifa vigente a la fecha de pago.
+            </p>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            @click="loadInitial"
+          >
+            <RefreshCw class="h-4 w-4" />
+            Actualizar
+          </button>
+          <RouterLink
+            v-if="can(PERMISSIONS.SOCIOS_CREATE)"
+            to="/admin/socios"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <Users class="h-4 w-4" />
+            Socios
+          </RouterLink>
+          <RouterLink
+            to="/dashboard"
+            class="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            Mi Carnet
+          </RouterLink>
+        </div>
+      </header>
+
+      <div
+        v-if="errorMessage"
+        class="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+      >
+        <AlertCircle class="h-4 w-4 shrink-0" />
+        <span>{{ errorMessage }}</span>
+      </div>
+
+      <div
+        v-if="successMessage"
+        class="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+      >
+        <CheckCircle2 class="h-4 w-4 shrink-0" />
+        <span>{{ successMessage }}</span>
+      </div>
+
+      <!-- Pestañas -->
+      <div class="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold transition"
+          :class="
+            activeTab === 'cobranza'
+              ? 'bg-emerald-800 text-white'
+              : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+          "
+          @click="activeTab = 'cobranza'"
+        >
+          <Receipt class="h-4 w-4" />
+          Cobranza y Cuotas
+        </button>
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold transition"
+          :class="
+            activeTab === 'planilla'
+              ? 'bg-emerald-800 text-white'
+              : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+          "
+          @click="activeTab = 'planilla'; loadPlanilla()"
+        >
+          <FileSpreadsheet class="h-4 w-4" />
+          Planilla Imputada
+        </button>
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold transition"
+          :class="
+            activeTab === 'tarifas'
+              ? 'bg-emerald-800 text-white'
+              : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+          "
+          @click="activeTab = 'tarifas'"
+        >
+          <CreditCard class="h-4 w-4" />
+          Tarifas Vigentes
+        </button>
+      </div>
+
+      <div v-if="loading" class="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+        Cargando datos de caja...
+      </div>
+
+      <!-- PESTAÑA 1: COBRANZA Y CUOTAS -->
+      <div v-else-if="activeTab === 'cobranza'" class="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <!-- Lista de socios -->
+        <div class="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:col-span-4">
+          <div class="relative">
+            <Search class="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <input
+              v-model="searchQuery"
+              type="text"
+              placeholder="Buscar socio por apellido, DNI o N°..."
+              class="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+            />
+          </div>
+
+          <div class="max-h-[62vh] space-y-1.5 overflow-y-auto pr-1">
+            <button
+              v-for="s in filteredSocios"
+              :key="s.id"
+              type="button"
+              class="flex w-full items-center justify-between gap-2 rounded-xl border p-3 text-left transition"
+              :class="
+                selectedSocio?.id === s.id
+                  ? 'border-emerald-600 bg-emerald-50'
+                  : 'border-slate-200 bg-white hover:bg-slate-50'
+              "
+              @click="selectSocio(s)"
+            >
+              <div class="min-w-0">
+                <p class="truncate text-sm font-bold text-slate-900">
+                  {{ s.apellido }}, {{ s.nombre }}
+                </p>
+                <p class="text-xs text-slate-500">
+                  N° {{ s.codigo || 'Pend.' }} • DNI {{ s.dni || '—' }} • {{ s.actividadId || '—' }}
+                </p>
+              </div>
+              <span
+                v-if="isSocioExentoCuota(s)"
+                class="shrink-0 rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-800"
+              >
+                Exento
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Detalle de cuenta del socio -->
+        <div class="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-8">
+          <div v-if="!selectedSocio" class="py-12 text-center text-sm text-slate-500">
+            Seleccioná un socio de la lista para ver sus cuotas, emitir períodos o registrar pagos.
+          </div>
+
+          <template v-else>
+            <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+              <div>
+                <h2 class="text-lg font-bold text-slate-900">
+                  {{ selectedSocio.apellido }}, {{ selectedSocio.nombre }}
+                </h2>
+                <p class="text-xs text-slate-500">
+                  N° {{ selectedSocio.codigo || 'Sin asignar' }} • DNI {{ selectedSocio.dni }} • {{ selectedSocio.actividadId }}
+                </p>
+              </div>
+              <div class="text-right">
+                <span
+                  class="inline-block rounded-full px-3 py-1 text-xs font-semibold"
+                  :class="{
+                    'bg-indigo-100 text-indigo-800': selectedDeuda.estadoCuenta === 'exento',
+                    'bg-emerald-100 text-emerald-900': selectedDeuda.estadoCuenta === 'al_dia' || selectedDeuda.estadoCuenta === 'a_vencer',
+                    'bg-amber-100 text-amber-900': selectedDeuda.estadoCuenta === 'vencida',
+                    'bg-red-100 text-red-900': selectedDeuda.estadoCuenta === 'en_mora'
+                  }"
+                >
+                  {{
+                    selectedDeuda.estadoCuenta === 'exento'
+                      ? 'Colaborador • Exento de cuota'
+                      : selectedDeuda.estadoCuenta === 'al_dia'
+                        ? 'Al día'
+                        : selectedDeuda.estadoCuenta === 'a_vencer'
+                          ? 'Al día (con cuotas a vencer)'
+                          : selectedDeuda.estadoCuenta === 'vencida'
+                            ? 'Con deuda vencida'
+                            : 'En mora (3+ meses de atraso)'
+                  }}
+                </span>
+              </div>
+            </div>
+
+            <!-- Desglose de cuenta corriente -->
+            <div
+              v-if="!isSocioExentoCuota(selectedSocio)"
+              class="grid grid-cols-1 gap-2.5 sm:grid-cols-3"
+            >
+              <div class="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  Deuda a vencer
+                </p>
+                <p class="mt-1 text-base font-bold text-slate-900">
+                  {{ formatARS(selectedDeuda.deudaAVencer) }}
+                </p>
+                <p class="text-[11px] text-slate-500">
+                  {{ selectedDeuda.cuotasAVencer.length }} cuota(s)
+                </p>
+              </div>
+              <div class="rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+                <p class="text-[11px] font-semibold uppercase tracking-wide text-amber-800">
+                  Deuda vencida (1-2 meses)
+                </p>
+                <p class="mt-1 text-base font-bold text-amber-900">
+                  {{ formatARS(selectedDeuda.deudaVencida) }}
+                </p>
+                <p class="text-[11px] text-amber-700">
+                  {{ selectedDeuda.cuotasVencidas.length }} cuota(s)
+                </p>
+              </div>
+              <div class="rounded-xl border border-red-200 bg-red-50/70 p-3">
+                <p class="text-[11px] font-semibold uppercase tracking-wide text-red-800">
+                  Deuda en mora (3+ meses)
+                </p>
+                <p class="mt-1 text-base font-bold text-red-900">
+                  {{ formatARS(selectedDeuda.deudaEnMora) }}
+                </p>
+                <p class="text-[11px] text-red-700">
+                  {{ selectedDeuda.cuotasEnMora.length }} cuota(s)
+                </p>
+              </div>
+            </div>
+
+            <div
+              v-if="isSocioExentoCuota(selectedSocio)"
+              class="rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-900"
+            >
+              Este socio tiene actividad <strong>Colaborador</strong> (`cobraCuota = false`): está exento de cuota y no genera deuda.
+            </div>
+
+            <template v-else>
+              <!-- Emisión de cuotas -->
+              <div class="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <p class="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                  Emitir cuotas
+                </p>
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label class="mb-1 block text-xs font-semibold text-slate-700">Tarifa</label>
+                    <select
+                      v-model="genTarifaOverride"
+                      class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                    >
+                      <option v-for="t in tarifas" :key="t.codigo" :value="t.codigo">
+                        {{ t.nombre }} ({{ formatARS(t.montoBase + t.montoAdicional) }})
+                      </option>
+                    </select>
+                    <p v-if="selectedTarifaSugerida" class="mt-0.5 text-[10px] text-slate-500">
+                      Sugerida: {{ selectedTarifaSugerida }}
+                    </p>
+                  </div>
+                  <div>
+                    <label class="mb-1 block text-xs font-semibold text-slate-700">Año</label>
+                    <input
+                      v-model.number="genAnio"
+                      type="number"
+                      min="2020"
+                      max="2035"
+                      class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label class="mb-1 block text-xs font-semibold text-slate-700">Plan / Método</label>
+                    <select
+                      v-model="genMetodoPago"
+                      class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                    >
+                      <option v-for="m in Object.values(METODOS_PAGO)" :key="m.id" :value="m.id">
+                        {{ m.label }}
+                      </option>
+                    </select>
+                  </div>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    :disabled="busyAction"
+                    class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-800 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-900 disabled:opacity-50"
+                    @click="onGenerarCuotas(false)"
+                  >
+                    <PlusCircle class="h-3.5 w-3.5" />
+                    Generar plan anual ({{ METODOS_PAGO[genMetodoPago]?.cantidadCuotas }} cuotas)
+                  </button>
+                  <button
+                    type="button"
+                    :disabled="busyAction"
+                    class="inline-flex items-center gap-1.5 rounded-lg border border-emerald-800 bg-white px-3.5 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-50 disabled:opacity-50"
+                    @click="onGenerarCuotas(true)"
+                  >
+                    Emitir mes actual
+                  </button>
+                </div>
+              </div>
+
+              <!-- Método de cobro -->
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h3 class="text-sm font-bold text-slate-900">
+                  Cuotas del socio ({{ cuotasConMonto.length }})
+                </h3>
+                <div class="flex items-center gap-2">
+                  <label class="text-xs font-semibold text-slate-600">Cobrar con:</label>
+                  <select
+                    v-model="cobroMetodoPago"
+                    class="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-900"
+                  >
+                    <option v-for="m in Object.values(METODOS_COBRO)" :key="m.id" :value="m.id">
+                      {{ m.label }}
+                    </option>
+                  </select>
+                </div>
+              </div>
+
+              <div v-if="loadingCuotas" class="py-6 text-center text-xs text-slate-500">
+                Cargando cuotas...
+              </div>
+              <div v-else-if="cuotasConMonto.length === 0" class="rounded-xl border border-slate-200 p-6 text-center text-xs text-slate-500">
+                Este socio aún no tiene cuotas emitidas.
+              </div>
+              <div v-else class="space-y-2">
+                <div
+                  v-for="cuota in cuotasConMonto"
+                  :key="cuota.id"
+                  class="flex flex-col gap-2 rounded-xl border border-slate-200 p-3 sm:flex-row sm:items-center sm:justify-between"
+                  :class="cuota.estado === 'pagada' ? 'bg-emerald-50/40' : 'bg-white'"
+                >
+                  <div>
+                    <p class="text-sm font-bold text-slate-900">
+                      Período {{ cuota.periodo }}
+                      <span class="ml-1 text-xs font-normal text-slate-500">({{ cuota.tarifaNombre || cuota.tarifaCodigo }})</span>
+                      <span
+                        v-if="cuota.estado !== 'pagada'"
+                        class="ml-1.5 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                        :class="{
+                          'bg-slate-100 text-slate-700': cuota.categoriaDeuda === 'a_vencer',
+                          'bg-amber-100 text-amber-900': cuota.categoriaDeuda === 'vencida',
+                          'bg-red-100 text-red-900': cuota.categoriaDeuda === 'en_mora'
+                        }"
+                      >
+                        {{
+                          cuota.categoriaDeuda === 'a_vencer'
+                            ? 'A vencer'
+                            : cuota.categoriaDeuda === 'vencida'
+                              ? `Vencida (${cuota.mesesAtraso}m)`
+                              : `En mora (${cuota.mesesAtraso}m)`
+                        }}
+                      </span>
+                    </p>
+                    <p class="text-xs text-slate-600">
+                      <template v-if="cuota.estado === 'pagada'">
+                        Pagada el {{ cuota.fechaPago }} • {{ formatARS(cuota.montoPagado) }} •
+                        <span class="font-medium text-emerald-800">{{ getMetodoPagoLabel(cuota.metodoPago) }}</span>
+                      </template>
+                      <template v-else>
+                        Original: {{ formatARS(cuota.montoOriginal) }} •
+                        <strong class="text-slate-900">A pagar hoy: {{ formatARS(cuota.montoActualizado) }}</strong>
+                      </template>
+                    </p>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <template v-if="cuota.estado === 'pagada'">
+                      <span
+                        class="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-900"
+                      >
+                        <CheckCircle2 class="h-3.5 w-3.5" />
+                        Pagada
+                      </span>
+                      <button
+                        v-if="puedeAnular(cuota)"
+                        type="button"
+                        :disabled="busyAction"
+                        class="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
+                        @click="abrirModalAnular(cuota)"
+                      >
+                        <Ban class="h-3.5 w-3.5" />
+                        Anular
+                      </button>
+                      <span
+                        v-else
+                        title="Un cajero solo puede anular cobranzas del día. Recibos anteriores requieren un administrador."
+                        class="text-[11px] text-slate-400"
+                      >
+                        Solo admin (&gt; hoy)
+                      </span>
+                    </template>
+                    <button
+                      v-else
+                      type="button"
+                      :disabled="busyAction"
+                      class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-800 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-900 disabled:opacity-50"
+                      @click="onCobrarCuota(cuota)"
+                    >
+                      Cobrar {{ formatARS(cuota.montoActualizado) }}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </template>
+          </template>
+        </div>
+      </div>
+
+      <!-- PESTAÑA 2: PLANILLA DE CUOTAS IMPUTADAS Y MÉTODOS DE PAGO -->
+      <div v-else-if="activeTab === 'planilla'" class="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Planilla de Cuotas Imputadas y Métodos de Pago</h2>
+            <p class="text-xs text-slate-500">
+              Rendición de cobranzas imputadas con totales agrupados por medio de pago y exportación a Excel (CSV).
+            </p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button
+              type="button"
+              class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              @click="limpiarFiltrosPlanilla"
+            >
+              Limpiar filtros
+            </button>
+            <button
+              type="button"
+              :disabled="planillaResumen.rows.length === 0"
+              class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-800 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-900 disabled:opacity-50"
+              @click="exportarPlanillaCSV"
+            >
+              <Download class="h-3.5 w-3.5" />
+              Exportar CSV (Excel)
+            </button>
+          </div>
+        </div>
+
+        <!-- Filtros -->
+        <div class="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:grid-cols-2 lg:grid-cols-6">
+          <div>
+            <label class="mb-1 block text-[11px] font-semibold text-slate-600">Fecha desde</label>
+            <input
+              v-model="planillaFiltros.fechaDesde"
+              type="date"
+              class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+            />
+          </div>
+          <div>
+            <label class="mb-1 block text-[11px] font-semibold text-slate-600">Fecha hasta</label>
+            <input
+              v-model="planillaFiltros.fechaHasta"
+              type="date"
+              class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+            />
+          </div>
+          <div>
+            <label class="mb-1 block text-[11px] font-semibold text-slate-600">Tipo movimiento</label>
+            <select
+              v-model="planillaFiltros.tipo"
+              class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+            >
+              <option value="">Todos (Cobros + Anulaciones)</option>
+              <option value="COBRO">Solo Cobros vigentes</option>
+              <option value="ANULACION">Solo Registro de Anulaciones</option>
+            </select>
+          </div>
+          <div>
+            <label class="mb-1 block text-[11px] font-semibold text-slate-600">Período cuota</label>
+            <select
+              v-model="planillaFiltros.periodo"
+              class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+            >
+              <option value="">Todos los períodos</option>
+              <option v-for="p in periodosPlanilla" :key="p" :value="p">{{ p }}</option>
+            </select>
+          </div>
+          <div>
+            <label class="mb-1 block text-[11px] font-semibold text-slate-600">Método de pago</label>
+            <select
+              v-model="planillaFiltros.metodoPago"
+              class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+            >
+              <option value="">Todos los métodos</option>
+              <option v-for="m in Object.values(METODOS_COBRO)" :key="m.id" :value="m.id">
+                {{ m.label }}
+              </option>
+              <option value="EFECTIVO_TRANSFERENCIA">Efectivo / Transferencia (legado)</option>
+            </select>
+          </div>
+          <div>
+            <label class="mb-1 block text-[11px] font-semibold text-slate-600">Buscar socio / usuario / motivo</label>
+            <input
+              v-model="planillaFiltros.search"
+              type="text"
+              placeholder="Apellido, DNI, usuario..."
+              class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+            />
+          </div>
+        </div>
+
+        <!-- Totales por método de pago -->
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div class="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5">
+            <p class="text-[11px] font-semibold uppercase tracking-wide text-emerald-800">
+              Total Imputado
+            </p>
+            <p class="mt-1 text-lg font-bold text-emerald-950">
+              {{ formatARS(planillaResumen.totalCobrado) }}
+            </p>
+            <p class="text-[11px] text-emerald-700">
+              {{ planillaResumen.totalCantidad }} cuota(s) cobrada(s)
+            </p>
+          </div>
+          <div
+            v-for="item in planillaResumen.resumenPorMetodo"
+            :key="item.id"
+            class="rounded-xl border border-slate-200 bg-white p-3.5"
+          >
+            <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              {{ item.label }}
+            </p>
+            <p class="mt-1 text-lg font-bold text-slate-900">
+              {{ formatARS(item.total) }}
+            </p>
+            <p class="text-[11px] text-slate-500">
+              {{ item.cantidad }} cuota(s)
+            </p>
+          </div>
+          <div class="rounded-xl border border-red-200 bg-red-50/70 p-3.5">
+            <p class="text-[11px] font-semibold uppercase tracking-wide text-red-800">
+              Anulaciones (no suman)
+            </p>
+            <p class="mt-1 text-lg font-bold text-red-900">
+              {{ planillaResumen.totalAnulaciones }}
+            </p>
+            <p class="text-[11px] text-red-700">
+              Ref. anulada: <span class="line-through">{{ formatARS(planillaResumen.montoAnuladoInformativo) }}</span>
+            </p>
+          </div>
+        </div>
+
+        <!-- Tabla de cuotas imputadas y anulaciones -->
+        <div v-if="loadingPlanilla" class="py-8 text-center text-xs text-slate-500">
+          Cargando planilla de cuotas imputadas...
+        </div>
+        <div
+          v-else-if="planillaResumen.rows.length === 0"
+          class="rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-500"
+        >
+          No hay movimientos que coincidan con los filtros seleccionados.
+        </div>
+        <div v-else class="overflow-x-auto rounded-xl border border-slate-200">
+          <table class="min-w-full divide-y divide-slate-200 text-left text-xs">
+            <thead class="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+              <tr>
+                <th class="px-3.5 py-2.5">Tipo</th>
+                <th class="px-3.5 py-2.5">Fecha</th>
+                <th class="px-3.5 py-2.5">Período</th>
+                <th class="px-3.5 py-2.5">Socio</th>
+                <th class="px-3.5 py-2.5">Tarifa</th>
+                <th class="px-3.5 py-2.5">Método de Pago</th>
+                <th class="px-3.5 py-2.5 text-right">Imputado</th>
+                <th class="px-3.5 py-2.5">Auditoría / Acción</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 bg-white">
+              <tr
+                v-for="row in planillaResumen.rows"
+                :key="row.rowKey || row.id"
+                :class="row.tipo === 'ANULACION' ? 'bg-red-50/50 hover:bg-red-50' : 'hover:bg-slate-50/70'"
+              >
+                <td class="whitespace-nowrap px-3.5 py-2.5">
+                  <span
+                    v-if="row.tipo === 'ANULACION'"
+                    class="inline-flex items-center gap-1 rounded-full bg-red-100 px-2.5 py-0.5 text-[10px] font-bold uppercase text-red-900"
+                  >
+                    <Ban class="h-3 w-3" />
+                    Anulada
+                  </span>
+                  <span
+                    v-else
+                    class="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold uppercase text-emerald-900"
+                  >
+                    Cobro
+                  </span>
+                </td>
+                <td class="whitespace-nowrap px-3.5 py-2.5 font-medium text-slate-900">
+                  <p>{{ row.fechaMovimiento || '—' }}</p>
+                  <p v-if="row.tipo === 'ANULACION' && row.fechaPagoOriginal" class="text-[10px] text-slate-500">
+                    Cobro orig.: {{ row.fechaPagoOriginal }}
+                  </p>
+                </td>
+                <td class="whitespace-nowrap px-3.5 py-2.5 font-semibold text-slate-700">
+                  {{ row.periodo }}
+                </td>
+                <td class="px-3.5 py-2.5">
+                  <p class="font-semibold text-slate-900">{{ row.socioNombre }}</p>
+                  <p class="text-[11px] text-slate-500">
+                    N° {{ row.socioCodigo || '—' }} • DNI {{ row.socioDni || '—' }}
+                  </p>
+                </td>
+                <td class="px-3.5 py-2.5 text-slate-700">
+                  {{ row.tarifaNombre || row.tarifaCodigo }}
+                </td>
+                <td class="whitespace-nowrap px-3.5 py-2.5">
+                  <span
+                    class="inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+                    :class="{
+                      'bg-emerald-100 text-emerald-900': row.metodoPago === 'EFECTIVO',
+                      'bg-sky-100 text-sky-900': row.metodoPago === 'TRANSFERENCIA',
+                      'bg-violet-100 text-violet-900': row.metodoPago === 'TARJETA_CREDITO',
+                      'bg-slate-100 text-slate-700': !['EFECTIVO', 'TRANSFERENCIA', 'TARJETA_CREDITO'].includes(row.metodoPago)
+                    }"
+                  >
+                    {{ getMetodoPagoLabel(row.metodoPago) }}
+                  </span>
+                </td>
+                <td class="whitespace-nowrap px-3.5 py-2.5 text-right">
+                  <template v-if="row.tipo === 'ANULACION'">
+                    <p class="font-semibold text-red-700 line-through">
+                      {{ formatARS(row.montoReferencia) }}
+                    </p>
+                    <p class="text-[10px] font-semibold text-red-600">No suma ($0)</p>
+                  </template>
+                  <template v-else>
+                    <p class="font-bold text-slate-900">{{ formatARS(row.montoEfectivo) }}</p>
+                  </template>
+                </td>
+                <td class="px-3.5 py-2.5">
+                  <template v-if="row.tipo === 'ANULACION'">
+                    <p class="text-[11px] font-semibold text-red-900">
+                      Anulado por: {{ row.anuladoPorNombre || row.anuladoPorEmail || row.anuladoPorUid }}
+                      <span v-if="row.anuladoPorRol" class="uppercase text-red-700">({{ row.anuladoPorRol }})</span>
+                    </p>
+                    <p v-if="row.anuladoPorEmail && row.anuladoPorNombre && row.anuladoPorNombre !== row.anuladoPorEmail" class="text-[10px] text-slate-500">
+                      {{ row.anuladoPorEmail }}
+                    </p>
+                    <p class="text-[11px] text-slate-700">Motivo: {{ row.motivo }}</p>
+                  </template>
+                  <template v-else>
+                    <button
+                      v-if="puedeAnular(row)"
+                      type="button"
+                      :disabled="busyAction"
+                      class="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
+                      @click="abrirModalAnular(row)"
+                    >
+                      <Ban class="h-3 w-3" />
+                      Anular
+                    </button>
+                    <span
+                      v-else
+                      title="Solo un administrador puede anular recibos de días anteriores."
+                      class="text-[11px] text-slate-400"
+                    >
+                      Solo admin (&gt; hoy)
+                    </span>
+                  </template>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- PESTAÑA 3: TARIFAS VIGENTES -->
+      <div v-else class="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Esquema de Tarifas Vigentes</h2>
+            <p class="text-xs text-slate-500">
+              Efectivo/Transferencia: 10 cuotas (Feb–Nov). Tarjeta de Crédito: 12 cuotas con 10% de descuento.
+            </p>
+          </div>
+          <button
+            v-if="can(PERMISSIONS.TARIFAS_MANAGE)"
+            type="button"
+            :disabled="busyAction"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-emerald-800 px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-50 disabled:opacity-50"
+            @click="onSeedTarifas"
+          >
+            <Sparkles class="h-3.5 w-3.5" />
+            Cargar tarifas base 2026
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div
+            v-for="t in tarifas"
+            :key="t.codigo"
+            class="space-y-2 rounded-xl border border-slate-200 p-4"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <p class="text-sm font-bold text-slate-900">{{ t.nombre }}</p>
+                <p class="text-[11px] text-slate-500">{{ t.codigo }}</p>
+              </div>
+              <div class="text-right text-xs">
+                <p class="font-bold text-slate-900">
+                  Efectivo: {{ formatARS(calcularImporteTarifa(t, 'EFECTIVO_TRANSFERENCIA')) }}
+                </p>
+                <p class="text-emerald-800">
+                  Tarjeta (-10%): {{ formatARS(calcularImporteTarifa(t, 'TARJETA_CREDITO')) }}
+                </p>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="mb-0.5 block text-[11px] font-semibold text-slate-600">Base ($)</label>
+                <input
+                  v-model.number="t.montoBase"
+                  type="number"
+                  min="0"
+                  :disabled="!can(PERMISSIONS.TARIFAS_MANAGE)"
+                  class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 disabled:bg-slate-100"
+                />
+              </div>
+              <div>
+                <label class="mb-0.5 block text-[11px] font-semibold text-slate-600">Adicional ($)</label>
+                <input
+                  v-model.number="t.montoAdicional"
+                  type="number"
+                  min="0"
+                  :disabled="!can(PERMISSIONS.TARIFAS_MANAGE)"
+                  class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 disabled:bg-slate-100"
+                />
+              </div>
+            </div>
+
+            <div v-if="can(PERMISSIONS.TARIFAS_MANAGE)" class="flex justify-end pt-1">
+              <button
+                type="button"
+                :disabled="busyAction"
+                class="inline-flex items-center gap-1 rounded-lg bg-emerald-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-900 disabled:opacity-50"
+                @click="onGuardarTarifa(t)"
+              >
+                <Save class="h-3.5 w-3.5" />
+                Guardar tarifa
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal de confirmación de anulación -->
+    <div
+      v-if="anularTarget"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+    >
+      <div class="w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xl">
+        <div class="flex items-start gap-3">
+          <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-700">
+            <Ban class="h-5 w-5" />
+          </div>
+          <div>
+            <h3 class="text-base font-bold text-slate-900">Anular Cobranza de Cuota</h3>
+            <p class="text-xs text-slate-600">
+              La cuota volverá a estado <strong>pendiente</strong> y se guardará un registro inmutable de auditoría con tu usuario.
+            </p>
+          </div>
+        </div>
+
+        <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
+          <p><strong>Socio:</strong> {{ anularTarget.socioNombre || `${selectedSocio?.apellido || ''}, ${selectedSocio?.nombre || ''}` }}</p>
+          <p><strong>Período:</strong> {{ anularTarget.periodo }} • <strong>Fecha pago:</strong> {{ anularTarget.fechaPago }}</p>
+          <p><strong>Importe cobrado:</strong> {{ formatARS(anularTarget.montoPagado ?? anularTarget.montoOriginal) }} ({{ getMetodoPagoLabel(anularTarget.metodoPago) }})</p>
+        </div>
+
+        <div>
+          <label class="mb-1 block text-xs font-semibold text-slate-700">
+            Motivo de la anulación (obligatorio)
+          </label>
+          <textarea
+            v-model="anularMotivo"
+            rows="3"
+            placeholder="Ej.: Se imputó como Efectivo pero abonó con Transferencia"
+            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-red-600 focus:outline-none"
+          />
+        </div>
+
+        <div class="flex justify-end gap-2 pt-1">
+          <button
+            type="button"
+            :disabled="busyAction"
+            class="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            @click="cerrarModalAnular"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            :disabled="busyAction || anularMotivo.trim().length < 3"
+            class="inline-flex items-center gap-1.5 rounded-lg bg-red-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-800 disabled:opacity-50"
+            @click="confirmarAnulacion"
+          >
+            <Ban class="h-3.5 w-3.5" />
+            Confirmar anulación
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+</template>

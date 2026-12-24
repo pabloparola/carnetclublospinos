@@ -46,9 +46,12 @@ export const PERMISSIONS = Object.freeze({
   ASISTENCIA_MANAGE: 'asistencia:manage',
   CUOTAS_READ: 'cuotas:read',
   CUOTAS_MANAGE: 'cuotas:manage',
+  CUOTAS_ANULAR_HOY: 'cuotas:anular_hoy',
+  CUOTAS_ANULAR_CUALQUIERA: 'cuotas:anular_cualquiera',
   TARIFAS_MANAGE: 'tarifas:manage',
   MAIL_TEMPLATES_MANAGE: 'mail_templates:manage',
-  ROLES_MANAGE: 'roles:manage'
+  ROLES_MANAGE: 'roles:manage',
+  BACKUP_MANAGE: 'backup:manage'
 })
 
 const ROLE_PERMISSIONS = Object.freeze({
@@ -65,7 +68,8 @@ const ROLE_PERMISSIONS = Object.freeze({
     PERMISSIONS.CARNET_VALIDATE,
     PERMISSIONS.SOCIOS_READ,
     PERMISSIONS.CUOTAS_READ,
-    PERMISSIONS.CUOTAS_MANAGE
+    PERMISSIONS.CUOTAS_MANAGE,
+    PERMISSIONS.CUOTAS_ANULAR_HOY
   ],
   [ROLES.ADMINISTRATIVO]: [
     PERMISSIONS.CARNET_VALIDATE,

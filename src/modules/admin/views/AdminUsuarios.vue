@@ -9,7 +9,8 @@ import {
   Search,
   CheckCircle2,
   AlertCircle,
-  Mail
+  Mail,
+  Database
 } from 'lucide-vue-next'
 import { ALL_ROLES, DEPORTES, ROLES } from '@/services/auth/permissions'
 import { UserAccessService } from '@/services/auth/UserAccessService'
@@ -174,6 +175,13 @@ onMounted(loadData)
           >
             <Users class="h-4 w-4" />
             Socios
+          </RouterLink>
+          <RouterLink
+            to="/admin/backup"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <Database class="h-4 w-4" />
+            Backup BD
           </RouterLink>
           <RouterLink
             to="/admin/templates-mail"

@@ -23,6 +23,7 @@ vi.mock('firebase/auth', () => ({
 }))
 
 vi.mock('firebase/firestore', () => ({
+  Timestamp: { fromDate: vi.fn((d) => d) },
   collection: vi.fn(),
   doc: vi.fn(),
   getDoc: vi.fn(),
@@ -144,16 +145,48 @@ describe('Router Auth & RBAC Guard (funcional)', () => {
 
     await testRouter.push('/manager')
     expect(testRouter.currentRoute.value.name).toBe('manager-dashboard')
+
+    await testRouter.push('/caja')
+    expect(testRouter.currentRoute.value.name).toBe('socio-dashboard')
+    expect(testRouter.currentRoute.value.query.denied).toBe('1')
   })
 
-  it('permite /admin/usuarios a rol admin', async () => {
+  it('permite /caja a cajero pero le bloquea /admin/socios y /manager', async () => {
+    mockAuth.currentUser = { uid: 'uid-cajero' }
+    mockLoadUserAccess.mockResolvedValue({
+      uid: 'uid-cajero',
+      roles: ['cajero'],
+      deportesAsignados: [],
+      activo: true
+    })
+
+    const testRouter = buildTestRouter()
+    await testRouter.push('/caja')
+    await testRouter.isReady()
+    expect(testRouter.currentRoute.value.name).toBe('caja-dashboard')
+
+    await testRouter.push('/manager')
+    expect(testRouter.currentRoute.value.name).toBe('socio-dashboard')
+    expect(testRouter.currentRoute.value.query.denied).toBe('1')
+  })
+
+  it('permite /admin/usuarios y /admin/backup solo a rol admin', async () => {
     mockAuth.currentUser = { uid: 'uid-admin' }
     mockLoadUserAccess.mockResolvedValue({ uid: 'uid-admin', roles: ['socio', 'admin'], activo: true })
 
     const testRouter = buildTestRouter()
     await testRouter.push('/admin/usuarios')
     await testRouter.isReady()
-
     expect(testRouter.currentRoute.value.name).toBe('admin-usuarios')
+
+    await testRouter.push('/admin/backup')
+    expect(testRouter.currentRoute.value.name).toBe('admin-backup')
+
+    mockLoadUserAccess.mockResolvedValue({ uid: 'uid-staff', roles: ['administrativo'], activo: true })
+    const staffRouter = buildTestRouter()
+    await staffRouter.push('/admin/backup')
+    await staffRouter.isReady()
+    expect(staffRouter.currentRoute.value.name).toBe('socio-dashboard')
+    expect(staffRouter.currentRoute.value.query.denied).toBe('1')
   })
 })

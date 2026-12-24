@@ -30,3 +30,8 @@ LandingEjemplo
 *.sw?
 # Local AI runtime state
 .atl/
+
+# Backups locales de Firestore (datos productivos / PII)
+backup-club-los-pinos-*.json
+docs/backup-club-los-pinos-*.json
+

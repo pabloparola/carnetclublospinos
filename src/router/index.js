@@ -10,7 +10,9 @@ import SocioDashboard from '@/modules/carnet/views/SocioDashboard.vue'
 import AdminMailTemplates from '@/modules/admin/views/AdminMailTemplates.vue'
 import AdminSocios from '@/modules/admin/views/AdminSocios.vue'
 import AdminUsuarios from '@/modules/admin/views/AdminUsuarios.vue'
+import AdminBackup from '@/modules/admin/views/AdminBackup.vue'
 import ManagerDashboard from '@/modules/manager/views/ManagerDashboard.vue'
+import CajaDashboard from '@/modules/caja/views/CajaDashboard.vue'
 
 export async function getAuthenticatedUser() {
   if (typeof auth?.authStateReady === 'function') {
@@ -73,10 +75,22 @@ export const routes = [
     meta: { requiresAuth: true, requiredPermission: PERMISSIONS.ROLES_MANAGE }
   },
   {
+    path: '/admin/backup',
+    name: 'admin-backup',
+    component: AdminBackup,
+    meta: { requiresAuth: true, requiredPermission: PERMISSIONS.BACKUP_MANAGE }
+  },
+  {
     path: '/manager',
     name: 'manager-dashboard',
     component: ManagerDashboard,
     meta: { requiresAuth: true, requiredPermission: PERMISSIONS.ASISTENCIA_MANAGE }
+  },
+  {
+    path: '/caja',
+    name: 'caja-dashboard',
+    component: CajaDashboard,
+    meta: { requiresAuth: true, requiredPermission: PERMISSIONS.CUOTAS_MANAGE }
   }
 ]
 

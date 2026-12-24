@@ -18,7 +18,9 @@ import {
   UserMinus,
   UserPlus,
   ClipboardCheck,
+  Wallet,
   ShieldCheck,
+  Database,
   X
 } from 'lucide-vue-next'
 import { AdminSocioService, INITIAL_SOCIO_NUMBER } from '../services/AdminSocioService'
@@ -389,6 +391,14 @@ onMounted(() => {
             Actualizar
           </button>
           <RouterLink
+            v-if="can(PERMISSIONS.CUOTAS_MANAGE)"
+            to="/caja"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <Wallet class="h-4 w-4" />
+            Caja
+          </RouterLink>
+          <RouterLink
             v-if="can(PERMISSIONS.ASISTENCIA_MANAGE)"
             to="/manager"
             class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
@@ -403,6 +413,14 @@ onMounted(() => {
           >
             <ShieldCheck class="h-4 w-4" />
             Usuarios y Roles
+          </RouterLink>
+          <RouterLink
+            v-if="can(PERMISSIONS.BACKUP_MANAGE)"
+            to="/admin/backup"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <Database class="h-4 w-4" />
+            Backup BD
           </RouterLink>
           <RouterLink
             v-if="can(PERMISSIONS.MAIL_TEMPLATES_MANAGE)"

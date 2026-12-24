@@ -2,11 +2,14 @@
 import { computed, ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import QrcodeVue from 'qrcode.vue'
-import { ClipboardCheck, LogOut, Moon, ShieldCheck, Sun } from 'lucide-vue-next'
+import { ClipboardCheck, LogOut, Moon, ShieldCheck, Sun, Wallet } from 'lucide-vue-next'
 import { onAuthStateChanged, sendEmailVerification, signOut } from 'firebase/auth'
 import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage'
 import { auth, storage } from '@/firebase'
 import { SocioService } from '../services/SocioService'
+import { CuotaService } from '@/modules/caja/services/CuotaService'
+import { TarifaService } from '@/modules/caja/services/TarifaService'
+import { evaluarEstadoDeudaSocio, formatARS } from '@/modules/caja/utils/cuotasCalculator'
 import { useTheme } from '@/composables/useTheme'
 import { PERMISSIONS } from '@/services/auth/permissions'
 import { useUserAccess } from '@/stores/user/useUserAccess'
@@ -19,6 +22,8 @@ const accessDenied = computed(() => route?.query?.denied === '1')
 
 const user = ref(null)
 const socio = ref(null)
+const cuotasSocio = ref([])
+const tarifasMap = ref({})
 const loading = ref(true)
 const errorMessage = ref('')
 const uploadingPhoto = ref(false)
@@ -37,6 +42,9 @@ const isEmailVerified = computed(() =>
 const hasApprovedPhoto = computed(() => Boolean(socio.value?.fotoAprobada))
 const hasPendingPhoto = computed(() =>
   Boolean(socio.value?.foto && socio.value.foto !== socio.value.fotoAprobada)
+)
+const deudaSummary = computed(() =>
+  evaluarEstadoDeudaSocio(socio.value, cuotasSocio.value, tarifasMap.value)
 )
 
 function buildPhotoPath(uid) {
@@ -119,6 +127,16 @@ onMounted(() => {
         }
         socio.value = socioDoc
         errorMessage.value = ''
+        try {
+          const [cuotas, tMap] = await Promise.all([
+            CuotaService.listByUid(currentUser.uid),
+            TarifaService.getTarifasMap()
+          ])
+          cuotasSocio.value = cuotas
+          tarifasMap.value = tMap
+        } catch (cuotaErr) {
+          console.warn('No se pudo consultar el estado de cuotas del socio', cuotaErr)
+        }
       }
     } catch (err) {
       console.error(err)
@@ -238,6 +256,15 @@ onBeforeUnmount(() => {
     <div class="dashboard-container">
       <div class="dashboard-topbar">
         <RouterLink
+          v-if="user && can(PERMISSIONS.CUOTAS_MANAGE)"
+          to="/caja"
+          class="dashboard-theme-btn"
+          style="text-decoration: none;"
+        >
+          <Wallet :size="16" />
+          <span>Caja</span>
+        </RouterLink>
+        <RouterLink
           v-if="user && can(PERMISSIONS.ASISTENCIA_MANAGE)"
           to="/manager"
           class="dashboard-theme-btn"
@@ -310,7 +337,14 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="dashboard-content">
-        <div v-if="user" class="carnet-card">
+        <div
+          v-if="user"
+          class="carnet-card"
+          :class="{
+            'carnet-card-mora': deudaSummary.estadoCuenta === 'en_mora',
+            'carnet-card-vencida': deudaSummary.estadoCuenta === 'vencida'
+          }"
+        >
           <div class="carnet-header">
             <div class="carnet-logo">
               <img src="/images/logo-los-pinos.png" alt="Club Los Pinos" />
@@ -409,17 +443,52 @@ onBeforeUnmount(() => {
             <span
               class="carnet-status"
               :class="{
-                'carnet-status-ok': socio?.estado === 'activo' && socio?.codigo,
+                'carnet-status-deuda': socio?.estado === 'activo' && socio?.codigo && deudaSummary.estadoCuenta === 'en_mora',
+                'carnet-status-vencida': socio?.estado === 'activo' && socio?.codigo && deudaSummary.estadoCuenta === 'vencida',
+                'carnet-status-ok': socio?.estado === 'activo' && socio?.codigo && !deudaSummary.tieneDeudaExigible,
                 'carnet-status-pendiente': socio?.estado !== 'activo' || !socio?.codigo
               }"
             >
               {{
                 socio?.estado === 'activo' && socio?.codigo
-                  ? 'Carnet habilitado'
+                  ? deudaSummary.estadoCuenta === 'en_mora'
+                    ? `En mora (${formatARS(deudaSummary.deudaEnMora + deudaSummary.deudaVencida)})`
+                    : deudaSummary.estadoCuenta === 'vencida'
+                      ? `Deuda vencida (${formatARS(deudaSummary.deudaVencida)})`
+                      : deudaSummary.estadoCuenta === 'exento'
+                        ? 'Carnet habilitado • Colaborador'
+                        : 'Carnet habilitado'
                   : 'Carnet pendiente de aprobación'
               }}
             </span>
           </div>
+        </div>
+
+        <div
+          v-if="deudaSummary.totalAdeudado > 0"
+          class="dashboard-deuda-box"
+          :class="{
+            'dashboard-deuda-mora': deudaSummary.estadoCuenta === 'en_mora',
+            'dashboard-deuda-vencida': deudaSummary.estadoCuenta === 'vencida'
+          }"
+        >
+          <p class="dashboard-deuda-title">
+            Estado de Cuenta Corriente
+          </p>
+          <div class="dashboard-deuda-grid">
+            <span v-if="deudaSummary.deudaEnMora > 0" class="deuda-pill-mora">
+              En mora: {{ formatARS(deudaSummary.deudaEnMora) }}
+            </span>
+            <span v-if="deudaSummary.deudaVencida > 0" class="deuda-pill-vencida">
+              Vencida: {{ formatARS(deudaSummary.deudaVencida) }}
+            </span>
+            <span v-if="deudaSummary.deudaAVencer > 0" class="deuda-pill-avencer">
+              A vencer: {{ formatARS(deudaSummary.deudaAVencer) }}
+            </span>
+          </div>
+          <p v-if="deudaSummary.tieneDeudaExigible" class="dashboard-deuda-sub">
+            Acercate a Tesorería / Caja para regularizar tus cuotas atrasadas.
+          </p>
         </div>
 
         <div class="dashboard-side">
@@ -558,6 +627,14 @@ onBeforeUnmount(() => {
   color: var(--card-foreground);
   padding: 1.75rem;
   box-shadow: 0 18px 40px oklch(0 0 0 / 0.16);
+}
+
+.carnet-card-mora {
+  border: 2px solid var(--destructive);
+}
+
+.carnet-card-vencida {
+  border: 2px solid oklch(0.62 0.16 65);
 }
 
 @media (min-width: 768px) {
@@ -859,9 +936,75 @@ onBeforeUnmount(() => {
   color: oklch(0.98 0 0);
 }
 
+.carnet-status-deuda {
+  background-color: var(--destructive);
+  color: oklch(0.99 0 0);
+}
+
+.carnet-status-vencida {
+  background-color: oklch(0.55 0.16 65);
+  color: oklch(0.99 0 0);
+}
+
 .carnet-status-pendiente {
   background-color: oklch(0.4 0.12 60);
   color: oklch(0.98 0 0);
+}
+
+.dashboard-deuda-box {
+  max-width: 26rem;
+  margin: 0 auto;
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--border);
+  background-color: var(--card);
+  text-align: center;
+}
+
+.dashboard-deuda-mora {
+  border-color: var(--destructive);
+}
+
+.dashboard-deuda-vencida {
+  border-color: oklch(0.62 0.16 65);
+}
+
+.dashboard-deuda-title {
+  margin: 0;
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--foreground);
+}
+
+.dashboard-deuda-grid {
+  margin-top: 0.45rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.4rem;
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.deuda-pill-mora {
+  color: var(--destructive);
+}
+
+.deuda-pill-vencida {
+  color: oklch(0.58 0.18 60);
+}
+
+.deuda-pill-avencer {
+  color: var(--muted-foreground);
+}
+
+.dashboard-deuda-sub {
+  margin: 0.25rem 0 0;
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 0.78rem;
+  color: var(--muted-foreground);
 }
 
 .dashboard-side {

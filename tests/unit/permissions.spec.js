@@ -27,6 +27,9 @@ describe('RBAC permissions matrix', () => {
     expect(hasPermission([ROLES.ADMINISTRATIVO], PERMISSIONS.MAIL_TEMPLATES_MANAGE)).toBe(true)
     expect(hasPermission([ROLES.ADMINISTRATIVO], PERMISSIONS.SOCIOS_DELETE)).toBe(false)
     expect(hasPermission([ROLES.ADMINISTRATIVO], PERMISSIONS.ROLES_MANAGE)).toBe(false)
+    expect(hasPermission([ROLES.ADMINISTRATIVO], PERMISSIONS.BACKUP_MANAGE)).toBe(false)
+    expect(hasPermission([ROLES.CAJERO], PERMISSIONS.BACKUP_MANAGE)).toBe(false)
+    expect(hasPermission([ROLES.ADMIN], PERMISSIONS.BACKUP_MANAGE)).toBe(true)
   })
 
   it('limita a portero solo a validación de carnet y a cajero a cuotas/cobranzas', () => {
@@ -35,6 +38,9 @@ describe('RBAC permissions matrix', () => {
     expect(hasPermission([ROLES.PORTERO], PERMISSIONS.CUOTAS_MANAGE)).toBe(false)
 
     expect(hasPermission([ROLES.CAJERO], PERMISSIONS.CUOTAS_MANAGE)).toBe(true)
+    expect(hasPermission([ROLES.CAJERO], PERMISSIONS.CUOTAS_ANULAR_HOY)).toBe(true)
+    expect(hasPermission([ROLES.CAJERO], PERMISSIONS.CUOTAS_ANULAR_CUALQUIERA)).toBe(false)
+    expect(hasPermission([ROLES.ADMIN], PERMISSIONS.CUOTAS_ANULAR_CUALQUIERA)).toBe(true)
     expect(hasPermission([ROLES.CAJERO], PERMISSIONS.SOCIOS_BAJA)).toBe(false)
     expect(hasPermission([ROLES.CAJERO], PERMISSIONS.ASISTENCIA_MANAGE)).toBe(false)
   })

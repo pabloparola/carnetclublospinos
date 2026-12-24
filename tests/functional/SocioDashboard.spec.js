@@ -7,6 +7,10 @@ const mockSignOut = vi.fn().mockResolvedValue()
 const mockSendEmailVerification = vi.fn().mockResolvedValue()
 const mockFindByUid = vi.fn()
 const mockUpdate = vi.fn()
+const mockListCuotasByUid = vi.fn().mockResolvedValue([])
+const mockGetTarifasMap = vi.fn().mockResolvedValue({
+  RUGBY_INFANTIL: { codigo: 'RUGBY_INFANTIL', montoBase: 15000, montoAdicional: 0 }
+})
 const mockReplace = vi.fn()
 const mockStorageRef = vi.fn((_storage, path) => ({ path }))
 const mockUploadBytes = vi.fn()
@@ -49,6 +53,18 @@ vi.mock('@/modules/carnet/services/SocioService', () => ({
   SocioService: {
     findByUid: (...args) => mockFindByUid(...args),
     update: (...args) => mockUpdate(...args)
+  }
+}))
+
+vi.mock('@/modules/caja/services/CuotaService', () => ({
+  CuotaService: {
+    listByUid: (...args) => mockListCuotasByUid(...args)
+  }
+}))
+
+vi.mock('@/modules/caja/services/TarifaService', () => ({
+  TarifaService: {
+    getTarifasMap: (...args) => mockGetTarifasMap(...args)
   }
 }))
 
@@ -307,5 +323,39 @@ describe('SocioDashboard.vue (funcional)', () => {
 
     expect(mockSendEmailVerification).toHaveBeenCalledTimes(1)
     expect(wrapper.text()).toContain('Te reenviamos el correo de verificación')
+  })
+
+  it('cambia el estilo y estado del carnet cuando el socio tiene cuotas adeudadas', async () => {
+    mockFindByUid.mockResolvedValue({
+      id: 'soc-8',
+      nombre: 'CARLOS',
+      apellido: 'RUIZ',
+      dni: '33444555',
+      codigo: '1008',
+      actividadId: 'RUGBY',
+      estado: 'activo',
+      mailVerificado: true,
+      foto: '',
+      fotoAprobada: ''
+    })
+    mockListCuotasByUid.mockResolvedValue([
+      {
+        id: 'soc-8_2025-10',
+        periodo: '2025-10',
+        tarifaCodigo: 'RUGBY_INFANTIL',
+        montoOriginal: 10000,
+        estado: 'pendiente'
+      }
+    ])
+    mockOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      cb({ uid: 'uid-carlos', emailVerified: true })
+    })
+
+    const wrapper = mountDashboard()
+    await flushPromises()
+
+    expect(wrapper.find('.carnet-card-mora').exists()).toBe(true)
+    expect(wrapper.text()).toContain('En mora')
+    expect(wrapper.text()).toContain('15.000')
   })
 })

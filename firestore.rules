@@ -101,6 +101,14 @@ service cloud.firestore {
       allow write: if hasAnyRole(['admin', 'cajero']);
     }
 
+    // Registro inmutable de anulaciones de cobros de cuotas (auditoría de caja)
+    match /anulaciones_cuotas/{anulacionId} {
+      allow read: if hasAnyRole(['admin', 'administrativo', 'cajero']);
+      allow create: if isAdmin()
+        || (hasRole('cajero') && request.resource.data.anuladoPorUid == request.auth.uid);
+      allow update, delete: if false;
+    }
+
     match /asistencias/{asistenciaId} {
       allow read: if hasAnyRole(['admin', 'administrativo', 'manager']);
       allow write: if hasAnyRole(['admin', 'manager']);
