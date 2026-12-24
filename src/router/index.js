@@ -13,6 +13,7 @@ import AdminUsuarios from '@/modules/admin/views/AdminUsuarios.vue'
 import AdminBackup from '@/modules/admin/views/AdminBackup.vue'
 import ManagerDashboard from '@/modules/manager/views/ManagerDashboard.vue'
 import CajaDashboard from '@/modules/caja/views/CajaDashboard.vue'
+import VerificarComprobante from '@/modules/caja/views/VerificarComprobante.vue'
 
 export async function getAuthenticatedUser() {
   if (typeof auth?.authStateReady === 'function') {
@@ -90,6 +91,18 @@ export const routes = [
     path: '/caja',
     name: 'caja-dashboard',
     component: CajaDashboard,
+    meta: { requiresAuth: true, requiredPermission: PERMISSIONS.CUOTAS_MANAGE }
+  },
+  {
+    path: '/verificar',
+    name: 'verificar-comprobante',
+    component: VerificarComprobante,
+    meta: { requiresAuth: true, requiredPermission: PERMISSIONS.CUOTAS_MANAGE }
+  },
+  {
+    path: '/verificar/:codigo',
+    name: 'verificar-comprobante-codigo',
+    component: VerificarComprobante,
     meta: { requiresAuth: true, requiredPermission: PERMISSIONS.CUOTAS_MANAGE }
   }
 ]

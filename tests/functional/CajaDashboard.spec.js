@@ -10,7 +10,10 @@ const mockListCuotasSocio = vi.hoisted(() => vi.fn())
 const mockListPagadas = vi.hoisted(() => vi.fn())
 const mockListAnulaciones = vi.hoisted(() => vi.fn())
 const mockRegistrarPago = vi.hoisted(() => vi.fn())
+const mockAjustarCuota = vi.hoisted(() => vi.fn())
 const mockAnularPago = vi.hoisted(() => vi.fn())
+const mockSendComprobanteEmail = vi.hoisted(() => vi.fn())
+const mockDownloadComprobantePdf = vi.hoisted(() => vi.fn())
 const mockCan = vi.hoisted(() => vi.fn())
 const mockRolesRef = vi.hoisted(() => ({ current: null }))
 const mockProfileRef = vi.hoisted(() => ({ current: null }))
@@ -54,8 +57,19 @@ vi.mock('@/modules/caja/services/CuotaService', () => ({
     listAnulaciones: (...args) => mockListAnulaciones(...args),
     generarCuotasSocio: vi.fn(),
     registrarPago: (...args) => mockRegistrarPago(...args),
+    ajustarCuota: (...args) => mockAjustarCuota(...args),
     anularPago: (...args) => mockAnularPago(...args)
   }
+}))
+
+vi.mock('@/services/mail/MailService', () => ({
+  MailService: {
+    sendComprobantePagoEmail: (...args) => mockSendComprobanteEmail(...args)
+  }
+}))
+
+vi.mock('@/modules/caja/utils/comprobantePdf', () => ({
+  downloadComprobantePdf: (...args) => mockDownloadComprobantePdf(...args)
 }))
 
 import CajaDashboard from '@/modules/caja/views/CajaDashboard.vue'
@@ -85,6 +99,8 @@ describe('CajaDashboard.vue (funcional)', () => {
         codigo: '1001',
         actividadId: 'RUGBY',
         nacimiento: '2015-03-01',
+        mail: 'juan.perez@ejemplo.com',
+        telefono: '11 5555-4444',
         estado: 'activo'
       },
       {
@@ -105,6 +121,14 @@ describe('CajaDashboard.vue (funcional)', () => {
         tarifaCodigo: 'RUGBY_INFANTIL',
         tarifaNombre: 'Infantil (Rugby)',
         montoOriginal: 10000,
+        estado: 'pendiente'
+      },
+      {
+        id: 's1_2026-02',
+        periodo: '2026-02',
+        tarifaCodigo: 'RUGBY_INFANTIL',
+        tarifaNombre: 'Infantil (Rugby)',
+        montoOriginal: 15000,
         estado: 'pendiente'
       }
     ])
@@ -165,16 +189,41 @@ describe('CajaDashboard.vue (funcional)', () => {
     ])
   })
 
-  it('muestra cuota de año anterior actualizada por Regla de Oro y permite cobrarla', async () => {
+  it('impone cobro FIFO (más vieja primero), cobra con Regla de Oro y emite comprobante PDF/Mail/WhatsApp', async () => {
+    const compEmitido = {
+      codigo: 'CLP-2026-TEST12345678',
+      numeroRecibo: 'REC-000001',
+      cuotaId: 's1_2025-11',
+      socioId: 's1',
+      socioNombre: 'PEREZ, JUAN',
+      socioCodigo: '1001',
+      socioDni: '35111222',
+      socioMail: 'juan.perez@ejemplo.com',
+      socioTelefono: '11 5555-4444',
+      periodo: '2025-11',
+      tarifaCodigo: 'RUGBY_INFANTIL',
+      tarifaNombre: 'Infantil (Rugby)',
+      montoOriginal: 10000,
+      montoPagado: 15000,
+      metodoPago: 'EFECTIVO',
+      fechaPago: todayStr,
+      estado: 'vigente'
+    }
     mockRegistrarPago.mockResolvedValue({
       id: 's1_2025-11',
       periodo: '2025-11',
       tarifaCodigo: 'RUGBY_INFANTIL',
       montoOriginal: 10000,
       montoPagado: 15000,
+      metodoPago: 'EFECTIVO',
       estado: 'pagada',
-      fechaPago: '2026-12-23'
+      fechaPago: todayStr,
+      comprobanteCodigo: compEmitido.codigo,
+      numeroRecibo: compEmitido.numeroRecibo,
+      comprobante: compEmitido
     })
+    mockDownloadComprobantePdf.mockResolvedValue('comprobante-REC-000001-2025-11.pdf')
+    mockSendComprobanteEmail.mockResolvedValue({ id: 'mail-1', skipped: false })
 
     const wrapper = mount(CajaDashboard)
     await flushPromises()
@@ -189,12 +238,42 @@ describe('CajaDashboard.vue (funcional)', () => {
     expect(wrapper.text()).toContain('Deuda vencida (1-2 meses)')
     expect(wrapper.text()).toContain('Deuda en mora (3+ meses)')
 
-    const cobrarBtn = wrapper.findAll('button').find((b) => b.text().includes('Cobrar'))
-    await cobrarBtn.trigger('click')
+    // Regla FIFO: solo 2025-11 tiene botón Cobrar; 2026-02 queda bloqueada
+    const cobrarBtns = wrapper.findAll('button').filter((b) => b.text().includes('Cobrar'))
+    expect(cobrarBtns).toHaveLength(1)
+    expect(wrapper.text()).toContain('Abonar primero 2025-11')
+
+    await cobrarBtns[0].trigger('click')
+    await flushPromises()
+
+    // Debe abrir el modal de confirmación con todos los datos antes de imputar el cobro
+    expect(mockRegistrarPago).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Confirmar Cobranza de Cuota')
+    expect(wrapper.text()).toContain('PEREZ, JUAN')
+    expect(wrapper.text()).toContain('35111222')
+    expect(wrapper.text()).toContain('Total a recibir')
+    expect(wrapper.text()).toContain('Actualizado a tarifa vigente (Regla de Oro)')
+
+    const confirmarCobroBtn = wrapper.findAll('button').find((b) => b.text().includes('Confirmar cobro'))
+    await confirmarCobroBtn.trigger('click')
     await flushPromises()
 
     expect(mockRegistrarPago).toHaveBeenCalledTimes(1)
     expect(wrapper.text()).toContain('Pagada')
+    expect(wrapper.text()).toContain('Comprobante Oficial REC-000001')
+    expect(wrapper.text()).toContain('CLP-2026-TEST12345678')
+
+    // Descargar PDF y Enviar por Mail desde el modal del comprobante
+    const pdfBtn = wrapper.findAll('button').find((b) => b.text().includes('Descargar PDF'))
+    await pdfBtn.trigger('click')
+    await flushPromises()
+    expect(mockDownloadComprobantePdf).toHaveBeenCalledTimes(1)
+
+    const mailBtn = wrapper.findAll('button').find((b) => b.text().includes('Enviar por Mail'))
+    await mailBtn.trigger('click')
+    await flushPromises()
+    expect(mockSendComprobanteEmail).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('Enviar WhatsApp')
   })
 
   it('marca Colaborador como exento y bloquea edición de tarifas para cajero', async () => {
@@ -305,5 +384,79 @@ describe('CajaDashboard.vue (funcional)', () => {
     const anularButtons = wrapper.findAll('button').filter((b) => b.text().trim() === 'Anular')
     expect(anularButtons).toHaveLength(2)
     expect(wrapper.text()).not.toContain('Solo admin (> hoy)')
+  })
+
+  it('permite ajustar cuota más antigua (FIFO) con modal y motivo obligatorio, sin emitir comprobante y sin sumar a caja', async () => {
+    mockAjustarCuota.mockResolvedValue({
+      cuotaAjustada: {
+        id: 's1_2025-11',
+        socioId: 's1',
+        socioNombre: 'PEREZ, JUAN',
+        socioCodigo: '1001',
+        socioDni: '35111222',
+        periodo: '2025-11',
+        tarifaCodigo: 'RUGBY_INFANTIL',
+        tarifaNombre: 'Infantil (Rugby)',
+        montoOriginal: 10000,
+        montoPagado: 0,
+        montoCondonado: 15000,
+        estado: 'ajustada',
+        metodoPago: 'AJUSTE',
+        fechaPago: todayStr,
+        fechaAjuste: todayStr,
+        motivoAjuste: 'Socio accidentado en recuperación médica',
+        ajustadoPorUid: 'cajero-1',
+        ajustadoPorEmail: 'cajero@lospinos.com',
+        ajustadoPorNombre: 'CAJERO DEMO',
+        ajustadoPorRol: 'cajero'
+      },
+      ajuste: { id: 'aj-1' }
+    })
+
+    const wrapper = mount(CajaDashboard)
+    await flushPromises()
+
+    const socioBtn = wrapper.findAll('button').find((b) => b.text().includes('PEREZ, JUAN'))
+    await socioBtn.trigger('click')
+    await flushPromises()
+
+    // Solo la cuota más antigua (2025-11) muestra Ajustar ($0)
+    const ajustarBtns = wrapper.findAll('button').filter((b) => b.text().includes('Ajustar ($0)'))
+    expect(ajustarBtns).toHaveLength(1)
+
+    await ajustarBtns[0].trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Confirmar Ajuste de Cuota (Excepción)')
+    expect(wrapper.text()).toContain('no emitirá comprobante')
+
+    // Botón confirmar deshabilitado con motivo vacío o corto
+    const confirmAjusteBtn = wrapper.findAll('button').find((b) => b.text().includes('Confirmar ajuste'))
+    expect(confirmAjusteBtn.attributes('disabled')).toBeDefined()
+
+    await wrapper.find('textarea').setValue('Socio accidentado en recuperación médica')
+    await flushPromises()
+    expect(confirmAjusteBtn.attributes('disabled')).toBeUndefined()
+
+    await confirmAjusteBtn.trigger('click')
+    await flushPromises()
+
+    expect(mockAjustarCuota).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('Ajustada ($0)')
+    expect(wrapper.text()).not.toContain('Comprobante Oficial')
+
+    // Verificar en Planilla Imputada: aparece tipo AJUSTE con motivo y SIN sumar al Total Imputado (sigue en 28.500)
+    const { cuotaAjustada } = await mockAjustarCuota.mock.results[0].value
+    const prevPagadas = await mockListPagadas.mock.results[0].value
+    mockListPagadas.mockResolvedValueOnce([cuotaAjustada, ...prevPagadas])
+
+    const planillaTab = wrapper.findAll('button').find((b) => b.text().includes('Planilla Imputada'))
+    await planillaTab.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Ajustes (no suman)')
+    expect(wrapper.text()).toContain('Ajuste • No suma ($0)')
+    expect(wrapper.text()).toContain('Socio accidentado en recuperación médica')
+    expect(wrapper.text()).toMatch(/Total Imputado.*28\.500/)
   })
 })

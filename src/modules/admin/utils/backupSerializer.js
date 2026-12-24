@@ -13,6 +13,17 @@ export const BACKUP_COLLECTIONS = Object.freeze([
     description: 'Registro inmutable de auditoría de anulaciones (restauración solo agrega faltantes).',
     createOnly: true
   },
+  {
+    name: 'ajustes_cuotas',
+    label: 'Ajustes de Cuotas',
+    description: 'Registro inmutable de ajustes/condonaciones excepcionales sin importe (solo agrega faltantes).',
+    createOnly: true
+  },
+  {
+    name: 'comprobantes',
+    label: 'Comprobantes de Pago',
+    description: 'Recibos emitidos con código QR único de verificación y estado vigente/anulado.'
+  },
   { name: 'asistencias', label: 'Asistencias', description: 'Registros de asistencia por deporte, categoría y fecha.' },
   { name: 'mail_templates', label: 'Plantillas de Mail', description: 'Plantillas editables de correos del sistema.' },
   { name: 'actividades', label: 'Actividades', description: 'Catálogo de actividades configuradas en Firestore.' }

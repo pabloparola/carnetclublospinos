@@ -6,7 +6,10 @@ import {
   buildTarifasMap,
   calcularImporteTarifa,
   calcularMontoCuotaActualizado,
+  esProximaCuotaCobrable,
   evaluarEstadoDeudaSocio,
+  getProximaCuotaCobrable,
+  isCuotaCancelada,
   puedeAnularCobro,
   resolverTarifaCodigoSocio
 } from '@/modules/caja/utils/cuotasCalculator'
@@ -253,5 +256,94 @@ describe('cuotasCalculator (tarifas 2026, descuentos, Colaborador y Regla de Oro
 
     const csv = buildPlanillaImputadaCSV(res.rows)
     expect(csv).toContain('ANULACION;2026-12-24;2026-12-24;2026-12;1001;35111222;PEREZ, JUAN;Infantil (Rugby);Tarjeta de Crédito (-10%);15000;13500;0;;CARLOS CAJERO (cajero@club.com);Se cobró con método equivocado')
+  })
+
+  it('impone regla FIFO: siempre habilita cobrar únicamente la cuota impaga más antigua', () => {
+    const cuotas = [
+      { id: 'c-pagada', periodo: '2026-07', estado: 'pagada' },
+      { id: 'c-oct', periodo: '2026-10', estado: 'pendiente' },
+      { id: 'c-ago', periodo: '2026-08', estado: 'pendiente' },
+      { id: 'c-sep', periodo: '2026-09', estado: 'pendiente' }
+    ]
+
+    const proxima = getProximaCuotaCobrable(cuotas)
+    expect(proxima?.id).toBe('c-ago')
+    expect(esProximaCuotaCobrable(cuotas[2], cuotas)).toBe(true)
+    expect(esProximaCuotaCobrable(cuotas[1], cuotas)).toBe(false)
+    expect(esProximaCuotaCobrable(cuotas[3], cuotas)).toBe(false)
+    expect(esProximaCuotaCobrable(cuotas[0], cuotas)).toBe(false)
+  })
+
+  it('trata cuotas ajustadas como canceladas en deuda/FIFO, las incluye como AJUSTE ($0) en planilla y CSV y permite anularlas por rol', () => {
+    const today = new Date(2026, 11, 24)
+    const cuotaAjustadaHoy = {
+      id: 's1_2026-10',
+      periodo: '2026-10',
+      socioNombre: 'PEREZ, JUAN',
+      socioCodigo: '1001',
+      socioDni: '35111222',
+      tarifaCodigo: 'RUGBY_INFANTIL',
+      tarifaNombre: 'Infantil (Rugby)',
+      montoOriginal: 15000,
+      montoPagado: 0,
+      montoCondonado: 15000,
+      estado: 'ajustada',
+      metodoPago: 'AJUSTE',
+      fechaPago: '2026-12-24',
+      fechaAjuste: '2026-12-24',
+      motivoAjuste: 'Accidente deportivo en recuperación',
+      ajustadoPorUid: 'caj-1',
+      ajustadoPorEmail: 'cajero@lospinos.com',
+      ajustadoPorNombre: 'CARLOS CAJERO',
+      ajustadoPorRol: 'cajero'
+    }
+    const cuotaPendiente = {
+      id: 's1_2026-11',
+      periodo: '2026-11',
+      tarifaCodigo: 'RUGBY_INFANTIL',
+      montoOriginal: 15000,
+      estado: 'pendiente'
+    }
+    const cuotaPagada = {
+      id: 's1_2026-09',
+      periodo: '2026-09',
+      socioNombre: 'PEREZ, JUAN',
+      tarifaCodigo: 'RUGBY_INFANTIL',
+      tarifaNombre: 'Infantil (Rugby)',
+      montoOriginal: 15000,
+      montoPagado: 15000,
+      estado: 'pagada',
+      metodoPago: 'EFECTIVO',
+      fechaPago: '2026-12-24'
+    }
+
+    expect(isCuotaCancelada(cuotaAjustadaHoy)).toBe(true)
+
+    // No genera deuda y habilita FIFO para la cuota siguiente (2026-11)
+    const deuda = evaluarEstadoDeudaSocio({ actividadId: 'RUGBY' }, [cuotaAjustadaHoy], tarifasMap, today)
+    expect(deuda.estadoCuenta).toBe('al_dia')
+    expect(deuda.totalAdeudado).toBe(0)
+    expect(getProximaCuotaCobrable([cuotaAjustadaHoy, cuotaPendiente])?.id).toBe('s1_2026-11')
+
+    // Anulación de ajuste respeta misma regla por rol/fecha
+    expect(puedeAnularCobro(cuotaAjustadaHoy, ['cajero'], '2026-12-24')).toBe(true)
+    expect(puedeAnularCobro(cuotaAjustadaHoy, ['cajero'], '2026-12-25')).toBe(false)
+    expect(puedeAnularCobro(cuotaAjustadaHoy, ['admin'], '2026-12-25')).toBe(true)
+
+    // Planilla Imputada: AJUSTE no suma a Total Imputado ni a métodos de pago
+    const planilla = buildResumenPlanillaImputada([cuotaPagada, cuotaAjustadaHoy], {}, [])
+    expect(planilla.totalCantidad).toBe(1)
+    expect(planilla.totalCobrado).toBe(15000)
+    expect(planilla.totalAjustes).toBe(1)
+    expect(planilla.montoAjustadoInformativo).toBe(15000)
+
+    const soloAjustes = buildResumenPlanillaImputada([cuotaPagada, cuotaAjustadaHoy], { tipo: 'AJUSTE' }, [])
+    expect(soloAjustes.rows).toHaveLength(1)
+    expect(soloAjustes.rows[0].tipo).toBe('AJUSTE')
+    expect(soloAjustes.totalCobrado).toBe(0)
+
+    // CSV: tipo AJUSTE con Importe Efectivo = 0, responsable y motivo
+    const csv = buildPlanillaImputadaCSV(soloAjustes.rows)
+    expect(csv).toContain('AJUSTE;2026-12-24;2026-12-24;2026-10;1001;35111222;PEREZ, JUAN;Infantil (Rugby);Ajuste / Excepción ($0);15000;15000;0;;CARLOS CAJERO (cajero@lospinos.com);Accidente deportivo en recuperación')
   })
 })

@@ -10,3 +10,15 @@
   - **Backup y Restauración de Firestore** (`/admin/backup`, permiso exclusivo `BACKUP_MANAGE`): exportación JSON lossless de `Timestamp` de las 10 colecciones, restauración merge no destructiva por lotes (400 docs) con vista previa, confirmación `RESTAURAR`, `createOnly` en `anulaciones_cuotas` y test guardia contra `firestore.rules`.
   - Regla en `.gitignore` para excluir archivos locales `backup-club-los-pinos-*.json`.
 - **Estado de verificación:** `PASS` (`npm test` 16/16 archivos / 64/64 tests, `npm run build` OK, `firebase deploy` de `firestore.rules` y Hosting OK).
+
+## Comprobantes PDF/Mail/WhatsApp con QR Verificable, Cobro FIFO, Confirmación Previa y Ajustes por Excepción
+
+- **Resumen de contexto:** Cierre de `comprobantes-qr-cobro-fifo` y `ajuste-excepciones-cuotas`, junto con el despliegue en Blaze de la Cloud Function `sendMailOnCreate`.
+- **Cambios principales:**
+  - **Cobro FIFO obligatorio** (`cuotasCalculator.js`, `CuotaService.js`, `CajaDashboard.vue`): siempre se cobra o ajusta primero la cuota impaga más antigua.
+  - **Modal de confirmación previa al cobro:** muestra todos los datos del pago (socio, período, tarifa, método editable con recálculo en vivo, cajero y total a recibir) antes de imputar.
+  - **Comprobantes antifraude con QR único** (`comprobantes/{codigo}`, `ComprobanteService.js`, `comprobanteUtils.js`, `comprobantePdf.js`): número correlativo `REC-000001`, código único `CLP-YYYY-XXXXXXXXXXXX`, PDF descargable (`jspdf` + `qrcode`), envío por Mail (`comprobante_pago` + Cloud Function `sendMailOnCreate` activa en Blaze) y envío por WhatsApp (`wa.me` normalizado AR). Al anular un cobro, su comprobante cambia automáticamente a `anulado`.
+  - **Programa Verificador (`/verificar` y `/verificar/:codigo`):** acceso restringido a `cajero` y `admin` (router + `firestore.rules`), con escáner QR por cámara (`jsqr`), ingreso manual y validación en vivo (`VÁLIDO` / `ANULADO` / `INVÁLIDO`).
+  - **Ajustes / Condonaciones por Excepción (`AJUSTE`):** modal de confirmación con motivo obligatorio (mín. 10 chars), sin emisión de comprobante, auditoría inmutable en `ajustes_cuotas`, visibilidad en Planilla Imputada y CSV con `Importe Efectivo = $0` (no suma a caja), anulación según rol (`cajero` hoy / `admin` cualquiera).
+  - **Backup y seguridad:** `comprobantes` y `ajustes_cuotas` agregados a `BACKUP_COLLECTIONS` (validados por el test guardia contra `firestore.rules`), y exclusión de `comprobante-REC-*.pdf` en `.gitignore`.
+- **Estado de verificación:** `PASS` (`npm test` 18/18 archivos / 73/73 tests, `npm run build` OK, `firebase deploy` de `firestore.rules`, Hosting y `sendMailOnCreate` OK).

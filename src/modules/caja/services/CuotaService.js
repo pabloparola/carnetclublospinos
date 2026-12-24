@@ -15,14 +15,19 @@ import {
   calcularImporteTarifa,
   calcularMontoCuotaActualizado,
   getLocalDateString,
+  getProximaCuotaCobrable,
+  isCuotaCancelada,
   isSocioExentoCuota,
   puedeAnularCobro,
   resolverTarifaCodigoSocio
 } from '../utils/cuotasCalculator'
+import { generateComprobanteCodigo } from '../utils/comprobanteUtils'
+import { COMPROBANTES_COLLECTION, ComprobanteService } from './ComprobanteService'
 import { ROLES, hasRole } from '@/services/auth/permissions'
 
 export const CUOTAS_COLLECTION = 'cuotas'
 export const ANULACIONES_COLLECTION = 'anulaciones_cuotas'
+export const AJUSTES_COLLECTION = 'ajustes_cuotas'
 
 function mapCuota(snap) {
   return {
@@ -51,12 +56,14 @@ export class CuotaService {
   }
 
   static async listPagadas() {
-    const q = query(collection(db, CUOTAS_COLLECTION), where('estado', '==', 'pagada'))
+    const q = query(collection(db, CUOTAS_COLLECTION), where('estado', 'in', ['pagada', 'ajustada']))
     const snap = await getDocs(q)
     return snap.docs
       .map(mapCuota)
       .sort((a, b) => {
-        const byFecha = String(b.fechaPago || '').localeCompare(String(a.fechaPago || ''))
+        const byFecha = String(b.fechaPago || b.fechaAjuste || '').localeCompare(
+          String(a.fechaPago || a.fechaAjuste || '')
+        )
         if (byFecha !== 0) return byFecha
         return String(b.periodo || '').localeCompare(String(a.periodo || ''))
       })
@@ -111,7 +118,7 @@ export class CuotaService {
       const periodo = `${anio}-${mm}`
       const docId = buildCuotaDocId(socio.id, periodo)
       const prev = existingById.get(docId)
-      if (prev && prev.estado === 'pagada') {
+      if (prev && isCuotaCancelada(prev)) {
         continue
       }
 
@@ -149,22 +156,48 @@ export class CuotaService {
   }
 
   /**
-   * Registra el pago de una cuota aplicando automáticamente la Regla de Oro
-   * (valor de tarifa vigente a la fecha de pago).
+   * Registra el pago de una cuota aplicando:
+   * 1) Regla FIFO obligatoria (siempre de la cuota impaga más vieja a la más nueva).
+   * 2) Regla de Oro (valor de tarifa vigente a la fecha de pago).
+   * 3) Emisión atómica del comprobante antifraude con código único y número correlativo.
    */
   static async registrarPago({
     cuota,
     metodoPago = 'EFECTIVO',
     tarifasMap = {},
     cajeroUid = '',
-    socio = null
+    cajeroNombre = '',
+    socio = null,
+    cuotasSocio = null
   }) {
     if (!cuota?.id) throw new Error('Cuota inválida.')
-    if (cuota.estado === 'pagada') throw new Error('Esta cuota ya fue abonada.')
+    if (isCuotaCancelada(cuota)) throw new Error('Esta cuota ya fue abonada o ajustada.')
+
+    // Validación FIFO estricta: debe cobrarse primero la cuota impaga más antigua
+    const listaCuotas =
+      Array.isArray(cuotasSocio) && cuotasSocio.length > 0
+        ? cuotasSocio
+        : await this.listBySocioId(cuota.socioId)
+    const proxima = getProximaCuotaCobrable(listaCuotas)
+    if (proxima && proxima.id !== cuota.id) {
+      throw new Error(
+        `No se puede saltear cuotas: debés cobrar primero la cuota más antigua impaga (período ${proxima.periodo}).`
+      )
+    }
 
     const montoCobrado = calcularMontoCuotaActualizado(cuota, tarifasMap, metodoPago)
     const today = getLocalDateString()
-    const ref = doc(db, CUOTAS_COLLECTION, cuota.id)
+    const numeroRecibo = await ComprobanteService.getNextNumeroRecibo()
+    const comprobanteCodigo = generateComprobanteCodigo(new Date().getFullYear())
+
+    const socioNombre =
+      (socio ? `${socio.apellido || ''}, ${socio.nombre || ''}`.trim() : '') ||
+      cuota.socioNombre ||
+      ''
+    const socioDni = socio?.dni || cuota.socioDni || ''
+    const socioCodigo = socio?.codigo || cuota.socioCodigo || ''
+    const socioMail = socio?.mail || cuota.socioMail || ''
+    const socioTelefono = socio?.telefono || cuota.socioTelefono || ''
 
     const patch = {
       estado: 'pagada',
@@ -172,26 +205,180 @@ export class CuotaService {
       montoPagado: montoCobrado,
       fechaPago: today,
       cajeroUid: cajeroUid || '',
+      cajeroNombre: cajeroNombre || cajeroUid || '',
+      comprobanteCodigo,
+      numeroRecibo,
+      socioNombre,
+      socioDni,
+      socioCodigo,
+      socioMail,
+      socioTelefono,
       updatedAt: serverTimestamp()
     }
-    if (socio) {
-      patch.socioNombre = `${socio.apellido || ''}, ${socio.nombre || ''}`.trim()
-      patch.socioDni = socio.dni || ''
-      patch.socioCodigo = socio.codigo || ''
+
+    const comprobantePayload = {
+      codigo: comprobanteCodigo,
+      numeroRecibo,
+      cuotaId: cuota.id,
+      socioId: cuota.socioId || socio?.id || '',
+      uid: cuota.uid || socio?.uid || '',
+      socioNombre,
+      socioDni,
+      socioCodigo,
+      socioMail,
+      socioTelefono,
+      periodo: cuota.periodo || '',
+      tarifaCodigo: cuota.tarifaCodigo || '',
+      tarifaNombre: cuota.tarifaNombre || cuota.tarifaCodigo || '',
+      metodoPago,
+      montoOriginal: Number(cuota.montoOriginal ?? 0),
+      montoPagado: montoCobrado,
+      fechaPago: today,
+      cajeroUid: cajeroUid || '',
+      cajeroNombre: cajeroNombre || cajeroUid || '',
+      estado: 'vigente',
+      anuladoFecha: '',
+      anuladoMotivo: '',
+      anuladoPorUid: '',
+      anuladoPorNombre: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
     }
 
-    await updateDoc(ref, patch)
+    const batch = writeBatch(db)
+    batch.update(doc(db, CUOTAS_COLLECTION, cuota.id), patch)
+    batch.set(doc(db, COMPROBANTES_COLLECTION, comprobanteCodigo), comprobantePayload)
+    await batch.commit()
 
     return {
       ...cuota,
-      ...patch
+      ...patch,
+      comprobante: {
+        id: comprobanteCodigo,
+        ...comprobantePayload
+      }
     }
   }
 
   /**
-   * Anula una cobranza de forma atómica:
-   * - Cajero: solo puede anular cobros cuya fechaPago sea el día actual (hora local).
-   * - Admin: puede anular cualquier recibo de cualquier fecha.
+   * Ajusta/condona una cuota por excepción ($0 a caja) respetando estrictamente FIFO:
+   * - No suma dinero a caja ni emite comprobante de pago.
+   * - Exige motivo obligatorio descriptivo (mín. 10 caracteres).
+   * - Guarda registro inmutable de auditoría en `ajustes_cuotas` con el usuario responsable.
+   */
+  static async ajustarCuota({
+    cuota,
+    motivo = '',
+    operador = null,
+    userRoles = [],
+    tarifasMap = {},
+    socio = null,
+    cuotasSocio = null,
+    todayStr = getLocalDateString()
+  }) {
+    if (!cuota?.id) throw new Error('Cuota inválida para ajustar.')
+    if (isCuotaCancelada(cuota)) {
+      throw new Error('Esta cuota ya se encuentra cancelada o ajustada.')
+    }
+    if (!operador?.uid) {
+      throw new Error('No se pudo identificar el usuario que realiza el ajuste.')
+    }
+
+    const motivoClean = String(motivo || '').trim()
+    if (motivoClean.length < 10) {
+      throw new Error('Ingresá una descripción detallada del motivo del ajuste (mínimo 10 caracteres).')
+    }
+
+    // Validación FIFO estricta: debe regularizarse primero la cuota más antigua impaga
+    const listaCuotas =
+      Array.isArray(cuotasSocio) && cuotasSocio.length > 0
+        ? cuotasSocio
+        : await this.listBySocioId(cuota.socioId)
+    const proxima = getProximaCuotaCobrable(listaCuotas)
+    if (proxima && proxima.id !== cuota.id) {
+      throw new Error(
+        `No se puede saltear cuotas: debés regularizar primero la cuota más antigua impaga (período ${proxima.periodo}).`
+      )
+    }
+
+    const montoCondonado = calcularMontoCuotaActualizado(cuota, tarifasMap, 'EFECTIVO')
+    const ajustadoPorRol = hasRole(userRoles, ROLES.ADMIN) ? ROLES.ADMIN : ROLES.CAJERO
+    const ajustadoPorNombre = operador.nombre || operador.email || operador.uid
+
+    const socioNombre =
+      (socio ? `${socio.apellido || ''}, ${socio.nombre || ''}`.trim() : '') ||
+      cuota.socioNombre ||
+      ''
+    const socioDni = socio?.dni || cuota.socioDni || ''
+    const socioCodigo = socio?.codigo || cuota.socioCodigo || ''
+
+    const cuotaPatch = {
+      estado: 'ajustada',
+      metodoPago: 'AJUSTE',
+      montoPagado: 0,
+      montoCondonado,
+      fechaPago: todayStr,
+      fechaAjuste: todayStr,
+      motivoAjuste: motivoClean,
+      ajustadoPorUid: operador.uid,
+      ajustadoPorEmail: operador.email || '',
+      ajustadoPorNombre,
+      ajustadoPorRol,
+      cajeroUid: operador.uid,
+      cajeroNombre: ajustadoPorNombre,
+      comprobanteCodigo: '',
+      numeroRecibo: '',
+      socioNombre,
+      socioDni,
+      socioCodigo,
+      updatedAt: serverTimestamp()
+    }
+
+    const ajustePayload = {
+      cuotaId: cuota.id,
+      socioId: cuota.socioId || socio?.id || '',
+      uid: cuota.uid || socio?.uid || '',
+      socioNombre,
+      socioDni,
+      socioCodigo,
+      periodo: cuota.periodo || '',
+      tarifaCodigo: cuota.tarifaCodigo || '',
+      tarifaNombre: cuota.tarifaNombre || cuota.tarifaCodigo || '',
+      montoOriginal: Number(cuota.montoOriginal ?? 0),
+      montoCondonado,
+      fechaAjuste: todayStr,
+      ajustadoPorUid: operador.uid,
+      ajustadoPorEmail: operador.email || '',
+      ajustadoPorNombre,
+      ajustadoPorRol,
+      motivo: motivoClean,
+      createdAt: serverTimestamp()
+    }
+
+    const batch = writeBatch(db)
+    const cuotaRef = doc(db, CUOTAS_COLLECTION, cuota.id)
+    const ajusteRef = doc(collection(db, AJUSTES_COLLECTION))
+
+    batch.update(cuotaRef, cuotaPatch)
+    batch.set(ajusteRef, ajustePayload)
+    await batch.commit()
+
+    return {
+      cuotaAjustada: {
+        ...cuota,
+        ...cuotaPatch
+      },
+      ajuste: {
+        id: ajusteRef.id,
+        ...ajustePayload
+      }
+    }
+  }
+
+  /**
+   * Anula una cobranza o ajuste de forma atómica:
+   * - Cajero: solo puede anular movimientos del día actual (hora local).
+   * - Admin: puede anular cualquier recibo o ajuste de cualquier fecha.
    * Devuelve la cuota a estado 'pendiente' y deja un registro inmutable en `anulaciones_cuotas`.
    */
   static async anularPago({
@@ -202,8 +389,8 @@ export class CuotaService {
     todayStr = getLocalDateString()
   }) {
     if (!cuota?.id) throw new Error('Cuota inválida para anular.')
-    if (cuota.estado !== 'pagada') {
-      throw new Error('Solo se pueden anular cuotas que estén pagadas.')
+    if (!isCuotaCancelada(cuota)) {
+      throw new Error('Solo se pueden anular cuotas que estén pagadas o ajustadas.')
     }
     if (!operador?.uid) {
       throw new Error('No se pudo identificar el usuario que realiza la anulación.')
@@ -216,7 +403,7 @@ export class CuotaService {
 
     if (!puedeAnularCobro(cuota, userRoles, todayStr)) {
       throw new Error(
-        'No tenés permiso para anular este cobro. Un cajero solo puede anular cobranzas del día; recibos de días anteriores requieren un administrador.'
+        'No tenés permiso para anular este movimiento. Un cajero solo puede anular operaciones del día; registros de días anteriores requieren un administrador.'
       )
     }
 
@@ -224,16 +411,33 @@ export class CuotaService {
     const cuotaRef = doc(db, CUOTAS_COLLECTION, cuota.id)
     const anulacionRef = doc(collection(db, ANULACIONES_COLLECTION))
 
+    const eraAjuste = cuota.estado === 'ajustada'
     const revertPatch = {
       estado: 'pendiente',
       montoPagado: 0,
+      montoCondonado: 0,
       fechaPago: '',
+      fechaAjuste: '',
+      motivoAjuste: '',
+      ajustadoPorUid: '',
+      ajustadoPorEmail: '',
+      ajustadoPorNombre: '',
+      ajustadoPorRol: '',
       cajeroUid: '',
+      cajeroNombre: '',
+      comprobanteCodigo: '',
+      numeroRecibo: '',
       updatedAt: serverTimestamp()
     }
 
+    const anuladoPorRol = hasRole(userRoles, ROLES.ADMIN) ? ROLES.ADMIN : ROLES.CAJERO
+    const anuladoPorNombre = operador.nombre || operador.email || operador.uid
+
     const anulacionPayload = {
       cuotaId: cuota.id,
+      tipoOriginal: eraAjuste ? 'AJUSTE' : 'COBRO',
+      comprobanteCodigo: cuota.comprobanteCodigo || '',
+      numeroRecibo: cuota.numeroRecibo || '',
       socioId: cuota.socioId || '',
       uid: cuota.uid || '',
       socioNombre: cuota.socioNombre || '',
@@ -244,20 +448,35 @@ export class CuotaService {
       tarifaNombre: cuota.tarifaNombre || cuota.tarifaCodigo || '',
       metodoPago: cuota.metodoPago || '',
       montoOriginal: Number(cuota.montoOriginal ?? 0),
-      montoAnulado: Number(cuota.montoPagado ?? cuota.montoOriginal ?? 0),
-      fechaPagoOriginal: cuota.fechaPago || '',
+      montoAnulado: eraAjuste
+        ? Number(cuota.montoCondonado ?? cuota.montoOriginal ?? 0)
+        : Number(cuota.montoPagado ?? cuota.montoOriginal ?? 0),
+      fechaPagoOriginal: cuota.fechaPago || cuota.fechaAjuste || '',
       fechaAnulacion: todayStr,
-      cajeroUidOriginal: cuota.cajeroUid || '',
+      cajeroUidOriginal: cuota.cajeroUid || cuota.ajustadoPorUid || '',
       anuladoPorUid: operador.uid,
       anuladoPorEmail: operador.email || '',
-      anuladoPorNombre: operador.nombre || operador.email || operador.uid,
-      anuladoPorRol: hasRole(userRoles, ROLES.ADMIN) ? ROLES.ADMIN : ROLES.CAJERO,
+      anuladoPorNombre,
+      anuladoPorRol,
       motivo: motivoClean,
       createdAt: serverTimestamp()
     }
 
     batch.update(cuotaRef, revertPatch)
     batch.set(anulacionRef, anulacionPayload)
+    if (cuota.comprobanteCodigo) {
+      const compRef = doc(db, COMPROBANTES_COLLECTION, cuota.comprobanteCodigo)
+      batch.update(compRef, {
+        estado: 'anulado',
+        anuladoFecha: todayStr,
+        anuladoMotivo: motivoClean,
+        anuladoPorUid: operador.uid,
+        anuladoPorEmail: operador.email || '',
+        anuladoPorNombre,
+        anuladoPorRol,
+        updatedAt: serverTimestamp()
+      })
+    }
     await batch.commit()
 
     return {

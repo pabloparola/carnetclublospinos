@@ -3,6 +3,7 @@ import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore'
 
 export const MAIL_TEMPLATES_COLLECTION = 'mail_templates'
 export const REGISTRO_SOCIO_TEMPLATE_ID = 'registro_socio'
+export const COMPROBANTE_PAGO_TEMPLATE_ID = 'comprobante_pago'
 
 export const TEMPLATE_VARIABLES = [
   { key: 'nombre', label: 'Nombre del socio', sample: 'Juan Carlos' },
@@ -49,6 +50,46 @@ Recibimos correctamente tu solicitud de registración en {{clubNombre}}.
 Recordá verificar tu correo electrónico y cargar tu foto de perfil desde tu panel. Un usuario administrativo revisará tus datos y te asignará tu código de socio para habilitar tu carnet digital.
 
 Equipo de Administración — {{clubNombre}} ({{anio}})`
+  },
+  [COMPROBANTE_PAGO_TEMPLATE_ID]: {
+    id: COMPROBANTE_PAGO_TEMPLATE_ID,
+    name: 'Comprobante de Pago de Cuota',
+    enabled: true,
+    subject: 'Comprobante de Pago {{numeroRecibo}} — Período {{periodo}} | {{clubNombre}}',
+    html: `<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #0f172a; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;">
+  <div style="background-color: #14532d; color: #ffffff; padding: 20px 24px;">
+    <h1 style="margin: 0; font-size: 20px;">{{clubNombre}}</h1>
+    <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.9;">Comprobante Oficial de Pago • {{numeroRecibo}}</p>
+  </div>
+  <div style="padding: 24px;">
+    <p style="margin-top: 0;">Hola <strong>{{socioNombre}}</strong>,</p>
+    <p>Confirmamos la imputación de tu cuota en <strong>{{clubNombre}}</strong>:</p>
+    <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; margin: 16px 0;">
+      <p style="margin: 4px 0;"><strong>Comprobante N°:</strong> {{numeroRecibo}}</p>
+      <p style="margin: 4px 0;"><strong>N° Socio / DNI:</strong> N° {{socioCodigo}} • DNI {{socioDni}}</p>
+      <p style="margin: 4px 0;"><strong>Período:</strong> {{periodo}} ({{tarifaNombre}})</p>
+      <p style="margin: 4px 0;"><strong>Fecha de pago:</strong> {{fechaPago}}</p>
+      <p style="margin: 4px 0;"><strong>Método de pago:</strong> {{metodoPagoLabel}}</p>
+      <p style="margin: 8px 0 0; font-size: 16px; color: #14532d;"><strong>Importe abonado: {{montoPagadoFormatted}}</strong></p>
+    </div>
+    <div style="background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 12px 16px; margin: 16px 0;">
+      <p style="margin: 0; font-size: 13px; color: #14532d;"><strong>Código de verificación antifraude:</strong> {{codigo}}</p>
+      <p style="margin: 4px 0 0; font-size: 12px; color: #475569;">Verificación en Tesorería: {{verificacionUrl}}</p>
+    </div>
+    <p style="margin-bottom: 0; color: #475569; font-size: 13px;">¡Muchas gracias!<br/>Tesorería — {{clubNombre}} ({{anio}})</p>
+  </div>
+</div>`,
+    text: `Comprobante de Pago {{numeroRecibo}} — {{clubNombre}}
+
+Socio: {{socioNombre}} (N° {{socioCodigo}} • DNI {{socioDni}})
+Período: {{periodo}} ({{tarifaNombre}})
+Fecha de pago: {{fechaPago}}
+Método de pago: {{metodoPagoLabel}}
+Importe abonado: {{montoPagadoFormatted}}
+Código de verificación: {{codigo}}
+Verificación: {{verificacionUrl}}
+
+Tesorería — {{clubNombre}} ({{anio}})`
   }
 }
 

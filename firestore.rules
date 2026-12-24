@@ -70,9 +70,9 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Numerador de socios
+    // Numeradores (socios y comprobantes)
     match /contadores/{contadorId} {
-      allow read, write: if hasAnyRole(['admin', 'administrativo', 'manager']);
+      allow read, write: if hasAnyRole(['admin', 'administrativo', 'manager', 'cajero']);
     }
 
     // Índice de unicidad de DNI (solo get puntual, nunca list público)
@@ -107,6 +107,20 @@ service cloud.firestore {
       allow create: if isAdmin()
         || (hasRole('cajero') && request.resource.data.anuladoPorUid == request.auth.uid);
       allow update, delete: if false;
+    }
+
+    // Registro inmutable de ajustes/condonaciones por excepción (auditoría de caja)
+    match /ajustes_cuotas/{ajusteId} {
+      allow read: if hasAnyRole(['admin', 'administrativo', 'cajero']);
+      allow create: if isAdmin()
+        || (hasRole('cajero') && request.resource.data.ajustadoPorUid == request.auth.uid);
+      allow update, delete: if false;
+    }
+
+    // Comprobantes oficiales con QR antifraude (acceso exclusivo cajero y admin; nunca se borran)
+    match /comprobantes/{codigo} {
+      allow read, create, update: if hasAnyRole(['admin', 'cajero']);
+      allow delete: if false;
     }
 
     match /asistencias/{asistenciaId} {

@@ -35,3 +35,7 @@ LandingEjemplo
 backup-club-los-pinos-*.json
 docs/backup-club-los-pinos-*.json
 
+# Comprobantes PDF descargados localmente (datos de socios)
+comprobante-REC-*.pdf
+docs/comprobante-REC-*.pdf
+

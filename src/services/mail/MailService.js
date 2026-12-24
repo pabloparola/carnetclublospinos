@@ -1,10 +1,13 @@
 import { db } from '@/firebase'
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore'
 import {
+  COMPROBANTE_PAGO_TEMPLATE_ID,
   MailTemplateService,
   REGISTRO_SOCIO_TEMPLATE_ID,
   renderTemplateString
 } from '@/modules/admin/services/MailTemplateService'
+import { formatARS, getMetodoPagoLabel } from '@/modules/caja/utils/cuotasCalculator'
+import { buildVerificacionUrl } from '@/modules/caja/utils/comprobanteUtils'
 
 export const MAIL_QUEUE_COLLECTION = 'mail'
 
@@ -83,6 +86,41 @@ export class MailService {
         socioId: socio.id || '',
         uid: socio.uid || '',
         tipo: 'registro_socio'
+      }
+    })
+  }
+
+  /**
+   * Envía el comprobante de pago de cuota al correo del socio (vía cola `mail` + Cloud Function).
+   */
+  static async sendComprobantePagoEmail(comprobante, socioEmail = '') {
+    const destinatario = String(socioEmail || comprobante?.socioMail || '').trim()
+    if (!destinatario) {
+      throw new Error('El socio no tiene un correo electrónico registrado para enviar el comprobante.')
+    }
+
+    return this.sendFromTemplate({
+      to: destinatario,
+      templateId: COMPROBANTE_PAGO_TEMPLATE_ID,
+      variables: {
+        numeroRecibo: comprobante.numeroRecibo || '—',
+        codigo: comprobante.codigo || '—',
+        socioNombre: comprobante.socioNombre || '—',
+        socioCodigo: comprobante.socioCodigo || '—',
+        socioDni: comprobante.socioDni || '—',
+        periodo: comprobante.periodo || '—',
+        tarifaNombre: comprobante.tarifaNombre || comprobante.tarifaCodigo || '—',
+        fechaPago: comprobante.fechaPago || '—',
+        metodoPagoLabel: getMetodoPagoLabel(comprobante.metodoPago),
+        montoPagadoFormatted: formatARS(comprobante.montoPagado),
+        verificacionUrl: buildVerificacionUrl(comprobante.codigo)
+      },
+      meta: {
+        comprobanteCodigo: comprobante.codigo || '',
+        numeroRecibo: comprobante.numeroRecibo || '',
+        cuotaId: comprobante.cuotaId || '',
+        socioId: comprobante.socioId || '',
+        tipo: 'comprobante_pago'
       }
     })
   }

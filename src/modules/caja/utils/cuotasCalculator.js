@@ -9,16 +9,21 @@ export function getLocalDateString(date = new Date()) {
   return `${y}-${m}-${d}`
 }
 
+export function isCuotaCancelada(cuota) {
+  return Boolean(cuota && (cuota.estado === 'pagada' || cuota.estado === 'ajustada'))
+}
+
 /**
- * Evalúa si un usuario con `roles` puede anular un cobro puntual:
- * - `admin` (`CUOTAS_ANULAR_CUALQUIERA`): puede anular cualquier cuota pagada sin restricción de fecha.
- * - `cajero` (`CUOTAS_ANULAR_HOY`): solo puede anular cuotas cobradas en el día (`fechaPago === todayStr`).
+ * Evalúa si un usuario con `roles` puede anular un cobro o ajuste puntual:
+ * - `admin` (`CUOTAS_ANULAR_CUALQUIERA`): puede anular cualquier cuota pagada/ajustada sin restricción de fecha.
+ * - `cajero` (`CUOTAS_ANULAR_HOY`): solo puede anular cobros/ajustes del día (`fechaPago === todayStr`).
  */
 export function puedeAnularCobro(cuota, roles = [], todayStr = getLocalDateString()) {
-  if (!cuota || cuota.estado !== 'pagada') return false
+  if (!isCuotaCancelada(cuota)) return false
   if (hasPermission(roles, PERMISSIONS.CUOTAS_ANULAR_CUALQUIERA)) return true
   if (hasPermission(roles, PERMISSIONS.CUOTAS_ANULAR_HOY)) {
-    return String(cuota.fechaPago || '').trim() === String(todayStr || '').trim()
+    const fechaRef = cuota.fechaPago || cuota.fechaAjuste || ''
+    return String(fechaRef).trim() === String(todayStr || '').trim()
   }
   return false
 }
@@ -61,6 +66,7 @@ export const METODOS_COBRO = Object.freeze({
 export function getMetodoPagoLabel(metodoId) {
   if (METODOS_COBRO[metodoId]) return METODOS_COBRO[metodoId].label
   if (metodoId === 'EFECTIVO_TRANSFERENCIA') return 'Efectivo / Transferencia'
+  if (metodoId === 'AJUSTE') return 'Ajuste / Excepción ($0)'
   return metodoId || 'Sin especificar'
 }
 
@@ -211,6 +217,7 @@ export function calcularImporteTarifa(tarifa, metodoPago = 'EFECTIVO_TRANSFERENC
  */
 export function calcularMontoCuotaActualizado(cuota, tarifasMap = {}, metodoPago = null) {
   if (!cuota) return 0
+  if (cuota.estado === 'ajustada') return 0
   if (cuota.estado === 'pagada') {
     return Number(cuota.montoPagado ?? cuota.montoOriginal ?? 0)
   }
@@ -242,8 +249,8 @@ export function parsePeriodo(periodo, anioFallback = null, mesFallback = null) {
  * - >= 3 meses de atraso: 'en_mora'
  */
 export function clasificarCuotaImpaga(cuota, today = new Date()) {
-  if (!cuota || cuota.estado === 'pagada') {
-    return { categoriaDeuda: 'pagada', mesesAtraso: 0 }
+  if (!cuota || isCuotaCancelada(cuota)) {
+    return { categoriaDeuda: cuota?.estado || 'pagada', mesesAtraso: 0 }
   }
   const parsed = parsePeriodo(cuota.periodo, cuota.anio, cuota.mes)
   if (!parsed) {
@@ -275,7 +282,7 @@ export function evaluarEstadoDeudaSocio(socio, cuotas = [], tarifasMap = {}, tod
   }
 
   const cuotasAdeudadas = (cuotas || [])
-    .filter((c) => c && c.estado !== 'pagada')
+    .filter((c) => c && !isCuotaCancelada(c))
     .map((c) => {
       const { categoriaDeuda, mesesAtraso } = clasificarCuotaImpaga(c, today)
       return {
@@ -324,6 +331,28 @@ export function buildCuotaDocId(socioId, periodo) {
   return `${socioId}_${String(periodo || '').trim()}`
 }
 
+/**
+ * Regla FIFO: devuelve la cuota impaga más antigua del socio (menor período YYYY-MM).
+ * Si no hay cuotas pendientes, retorna null.
+ */
+export function getProximaCuotaCobrable(cuotas = []) {
+  const impagas = (cuotas || [])
+    .filter((c) => c && !isCuotaCancelada(c))
+    .sort((a, b) => String(a.periodo || '').localeCompare(String(b.periodo || '')))
+  return impagas.length > 0 ? impagas[0] : null
+}
+
+/**
+ * Indica si `cuota` es la próxima cuota habilitada para cobrar o ajustar según regla FIFO.
+ */
+export function esProximaCuotaCobrable(cuota, cuotas = []) {
+  if (!cuota || isCuotaCancelada(cuota)) return false
+  const proxima = getProximaCuotaCobrable(cuotas)
+  if (!proxima) return false
+  if (cuota.id && proxima.id) return cuota.id === proxima.id
+  return String(cuota.periodo || '') === String(proxima.periodo || '')
+}
+
 export function formatARS(amount) {
   const num = Number(amount || 0)
   return new Intl.NumberFormat('es-AR', {
@@ -359,6 +388,22 @@ export function buildResumenPlanillaImputada(cuotas = [], filtros = {}, anulacio
       }
     })
 
+  const ajusteRows = (cuotas || [])
+    .filter((c) => c && c.estado === 'ajustada')
+    .map((c) => {
+      const montoRef = Number(c.montoCondonado ?? c.montoOriginal ?? 0)
+      return {
+        ...c,
+        rowKey: `ajuste_${c.id}`,
+        tipo: 'AJUSTE',
+        metodoPago: 'AJUSTE',
+        fechaMovimiento: c.fechaAjuste || c.fechaPago || '',
+        montoPagado: 0,
+        montoEfectivo: 0,
+        montoReferencia: montoRef
+      }
+    })
+
   const anulacionRows = (anulaciones || [])
     .filter(Boolean)
     .map((a) => {
@@ -376,7 +421,7 @@ export function buildResumenPlanillaImputada(cuotas = [], filtros = {}, anulacio
       }
     })
 
-  const rows = [...cobroRows, ...anulacionRows]
+  const rows = [...cobroRows, ...ajusteRows, ...anulacionRows]
     .filter((r) => {
       if (tipoFiltro && r.tipo !== tipoFiltro) return false
       if (fechaDesde && String(r.fechaMovimiento || '') < fechaDesde) return false
@@ -393,6 +438,9 @@ export function buildResumenPlanillaImputada(cuotas = [], filtros = {}, anulacio
           r.periodo,
           r.anuladoPorNombre,
           r.anuladoPorEmail,
+          r.ajustadoPorNombre,
+          r.ajustadoPorEmail,
+          r.motivoAjuste,
           r.motivo
         ]
           .filter(Boolean)
@@ -418,6 +466,8 @@ export function buildResumenPlanillaImputada(cuotas = [], filtros = {}, anulacio
 
   let totalCantidad = 0
   let totalCobrado = 0
+  let totalAjustes = 0
+  let montoAjustadoInformativo = 0
   let totalAnulaciones = 0
   let montoAnuladoInformativo = 0
 
@@ -425,6 +475,11 @@ export function buildResumenPlanillaImputada(cuotas = [], filtros = {}, anulacio
     if (row.tipo === 'ANULACION') {
       totalAnulaciones += 1
       montoAnuladoInformativo += Number(row.montoReferencia || 0)
+      continue
+    }
+    if (row.tipo === 'AJUSTE') {
+      totalAjustes += 1
+      montoAjustadoInformativo += Number(row.montoReferencia || 0)
       continue
     }
     const monto = Number(row.montoEfectivo || 0)
@@ -448,6 +503,8 @@ export function buildResumenPlanillaImputada(cuotas = [], filtros = {}, anulacio
     rows,
     totalCantidad,
     totalCobrado,
+    totalAjustes,
+    montoAjustadoInformativo,
     totalAnulaciones,
     montoAnuladoInformativo,
     resumenPorMetodo: Array.from(porMetodoMap.values())
@@ -477,22 +534,33 @@ export function buildPlanillaImputadaCSV(rows = []) {
     'Monto Referencia',
     'Importe Efectivo',
     'Cajero UID',
-    'Anulado Por',
-    'Motivo Anulación'
+    'Anulado / Ajustado Por',
+    'Motivo'
   ]
   const lines = [headers.map(escapeCsvField).join(';')]
   for (const r of rows) {
     const isAnulacion = r.tipo === 'ANULACION'
+    const isAjuste = r.tipo === 'AJUSTE'
     const montoRef = Number(r.montoReferencia ?? r.montoPagado ?? r.montoOriginal ?? 0)
-    const importeEfectivo = isAnulacion ? 0 : montoRef
-    const anuladoPor = isAnulacion
-      ? [r.anuladoPorNombre, r.anuladoPorEmail ? `(${r.anuladoPorEmail})` : '']
+    const importeEfectivo = isAnulacion || isAjuste ? 0 : montoRef
+    let responsable = ''
+    let motivo = ''
+    if (isAnulacion) {
+      responsable =
+        [r.anuladoPorNombre, r.anuladoPorEmail ? `(${r.anuladoPorEmail})` : '']
           .filter(Boolean)
           .join(' ') || r.anuladoPorUid || ''
-      : ''
+      motivo = r.motivo || ''
+    } else if (isAjuste) {
+      responsable =
+        [r.ajustadoPorNombre, r.ajustadoPorEmail ? `(${r.ajustadoPorEmail})` : '']
+          .filter(Boolean)
+          .join(' ') || r.ajustadoPorUid || ''
+      motivo = r.motivoAjuste || r.motivo || ''
+    }
     lines.push(
       [
-        isAnulacion ? 'ANULACION' : 'COBRO',
+        isAnulacion ? 'ANULACION' : isAjuste ? 'AJUSTE' : 'COBRO',
         r.fechaMovimiento || r.fechaPago || '',
         isAnulacion ? r.fechaPagoOriginal || r.fechaPago || '' : r.fechaPago || '',
         r.periodo || '',
@@ -505,8 +573,8 @@ export function buildPlanillaImputadaCSV(rows = []) {
         montoRef,
         importeEfectivo,
         isAnulacion ? r.cajeroUidOriginal || '' : r.cajeroUid || '',
-        anuladoPor,
-        isAnulacion ? r.motivo || '' : ''
+        responsable,
+        motivo
       ]
         .map(escapeCsvField)
         .join(';')

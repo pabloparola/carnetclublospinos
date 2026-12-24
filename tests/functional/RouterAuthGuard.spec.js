@@ -151,7 +151,7 @@ describe('Router Auth & RBAC Guard (funcional)', () => {
     expect(testRouter.currentRoute.value.query.denied).toBe('1')
   })
 
-  it('permite /caja a cajero pero le bloquea /admin/socios y /manager', async () => {
+  it('permite /caja y /verificar a cajero pero le bloquea /admin/socios y /manager', async () => {
     mockAuth.currentUser = { uid: 'uid-cajero' }
     mockLoadUserAccess.mockResolvedValue({
       uid: 'uid-cajero',
@@ -165,9 +165,20 @@ describe('Router Auth & RBAC Guard (funcional)', () => {
     await testRouter.isReady()
     expect(testRouter.currentRoute.value.name).toBe('caja-dashboard')
 
+    await testRouter.push('/verificar/CLP-2026-TEST12345678')
+    expect(testRouter.currentRoute.value.name).toBe('verificar-comprobante-codigo')
+
     await testRouter.push('/manager')
     expect(testRouter.currentRoute.value.name).toBe('socio-dashboard')
     expect(testRouter.currentRoute.value.query.denied).toBe('1')
+
+    // Socio y administrativo no pueden acceder a /verificar
+    mockLoadUserAccess.mockResolvedValue({ uid: 'uid-socio', roles: ['socio'], activo: true })
+    const socioRouter = buildTestRouter()
+    await socioRouter.push('/verificar')
+    await socioRouter.isReady()
+    expect(socioRouter.currentRoute.value.name).toBe('socio-dashboard')
+    expect(socioRouter.currentRoute.value.query.denied).toBe('1')
   })
 
   it('permite /admin/usuarios y /admin/backup solo a rol admin', async () => {
