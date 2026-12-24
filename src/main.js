@@ -11,6 +11,15 @@ import { initTheme } from './composables/useTheme.js'
 
 initTheme()
 
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  let swRefreshing = false
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (swRefreshing) return
+    swRefreshing = true
+    window.location.reload()
+  })
+}
+
 const app = createApp(App)
 
 function mountApp() {

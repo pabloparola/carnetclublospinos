@@ -1,10 +1,16 @@
 |<script setup>
-import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { useRouter } from 'vue-router'
 import QrcodeVue from 'qrcode.vue'
-import { onAuthStateChanged } from 'firebase/auth'
+import { LogOut, Moon, Sun } from 'lucide-vue-next'
+import { onAuthStateChanged, signOut } from 'firebase/auth'
 import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage'
 import { auth, storage } from '@/firebase'
 import { SocioService } from '../services/SocioService'
+import { useTheme } from '@/composables/useTheme'
+
+const router = useRouter()
+const { isDark, toggleTheme } = useTheme()
 
 const user = ref(null)
 const socio = ref(null)
@@ -12,10 +18,38 @@ const loading = ref(true)
 const errorMessage = ref('')
 const uploadingPhoto = ref(false)
 const uploadMessage = ref('')
+const showPhotoActions = ref(false)
 const showCamera = ref(false)
 const cameraError = ref('')
 const videoEl = ref(null)
 let mediaStream = null
+
+const hasApprovedPhoto = computed(() => Boolean(socio.value?.fotoAprobada))
+const hasPendingPhoto = computed(() =>
+  Boolean(socio.value?.foto && socio.value.foto !== socio.value.fotoAprobada)
+)
+
+function buildPhotoPath(uid) {
+  return `socios/${uid}/foto-${Date.now()}.jpg`
+}
+
+async function onLogout() {
+  try {
+    await signOut(auth)
+  } finally {
+    if (typeof document !== 'undefined' && document.cookie) {
+      for (const part of document.cookie.split(';')) {
+        const name = part.split('=')[0]?.trim()
+        if (name) {
+          document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`
+        }
+      }
+    }
+    user.value = null
+    socio.value = null
+    await router.replace({ name: 'ingreso-socio' })
+  }
+}
 
 onMounted(() => {
   onAuthStateChanged(auth, async (currentUser) => {
@@ -25,6 +59,7 @@ onMounted(() => {
         user.value = null
         socio.value = null
         errorMessage.value = 'Debes iniciar sesión para ver tu carnet.'
+        await router.replace({ name: 'ingreso-socio', query: { redirect: '/dashboard' } })
         return
       }
 
@@ -57,12 +92,13 @@ async function onPhotoChange(event) {
 
   try {
     uploadingPhoto.value = true
-    const path = `socios/${user.value.uid}/foto-perfil.jpg`
+    const path = buildPhotoPath(user.value.uid)
     const fileRef = storageRef(storage, path)
     await uploadBytes(fileRef, file)
     const url = await getDownloadURL(fileRef)
     const updated = await SocioService.update(socio.value.id, { foto: url })
     socio.value = updated
+    showPhotoActions.value = false
     uploadMessage.value = 'Foto cargada correctamente. Quedará pendiente de aprobación.'
   } catch (err) {
     console.error(err)
@@ -124,12 +160,13 @@ async function takePhoto() {
       throw new Error('No se pudo capturar la imagen.')
     }
 
-    const path = `socios/${user.value.uid}/foto-perfil.jpg`
+    const path = buildPhotoPath(user.value.uid)
     const fileRef = storageRef(storage, path)
     await uploadBytes(fileRef, blob)
     const url = await getDownloadURL(fileRef)
     const updated = await SocioService.update(socio.value.id, { foto: url })
     socio.value = updated
+    showPhotoActions.value = false
     uploadMessage.value = 'Foto tomada correctamente. Quedará pendiente de aprobación.'
     closeCamera()
   } catch (err) {
@@ -150,6 +187,30 @@ onBeforeUnmount(() => {
 <template>
   <section class="dashboard-section">
     <div class="dashboard-container">
+      <div class="dashboard-topbar">
+        <button
+          type="button"
+          class="dashboard-theme-btn"
+          :aria-label="isDark ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'"
+          :title="isDark ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'"
+          @click="toggleTheme"
+        >
+          <Sun v-if="isDark" :size="16" />
+          <Moon v-else :size="16" />
+          <span>{{ isDark ? 'Tema claro' : 'Tema oscuro' }}</span>
+        </button>
+        <button
+          v-if="user"
+          type="button"
+          class="dashboard-logout-btn"
+          aria-label="Cerrar sesión"
+          title="Cerrar sesión"
+          @click="onLogout"
+        >
+          <LogOut :size="16" />
+          <span>Salir</span>
+        </button>
+      </div>
       <div class="dashboard-header">
         <p class="dashboard-label">Mi Carnet Digital</p>
         <h2 class="dashboard-title">Socio Club Los Pinos</h2>
@@ -159,7 +220,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="dashboard-content">
-        <div class="carnet-card">
+        <div v-if="user" class="carnet-card">
           <div class="carnet-header">
             <div class="carnet-logo">
               <img src="/images/logo-los-pinos.png" alt="Club Los Pinos" />
@@ -195,34 +256,48 @@ onBeforeUnmount(() => {
               </div>
 
               <div class="carnet-photo">
-                <div class="carnet-photo-frame">
+                <div
+                  class="carnet-photo-frame"
+                  :class="{ 'carnet-photo-frame-clickable': hasApprovedPhoto }"
+                  :role="hasApprovedPhoto ? 'button' : undefined"
+                  :tabindex="hasApprovedPhoto ? 0 : undefined"
+                  :title="hasApprovedPhoto ? 'Hacé clic para cambiar la foto' : undefined"
+                  @click="hasApprovedPhoto && (showPhotoActions = !showPhotoActions)"
+                  @keydown.enter.prevent="hasApprovedPhoto && (showPhotoActions = !showPhotoActions)"
+                  @keydown.space.prevent="hasApprovedPhoto && (showPhotoActions = !showPhotoActions)"
+                >
                   <img
-                    v-if="socio?.foto"
-                    :src="socio.foto"
+                    v-if="hasApprovedPhoto"
+                    :src="socio.fotoAprobada"
                     alt="Foto de socio"
                   />
                   <div v-else class="carnet-photo-placeholder">
-                    <span>Foto pendiente</span>
+                    <span>{{ hasPendingPhoto ? 'Foto pendiente de aprobación' : 'Foto pendiente' }}</span>
                   </div>
                 </div>
-                <label class="carnet-photo-button">
-                  <input
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    @change="onPhotoChange"
+                <p v-if="hasPendingPhoto && hasApprovedPhoto" class="carnet-photo-pending">
+                  Nueva foto pendiente de aprobación
+                </p>
+                <template v-if="!hasApprovedPhoto || showPhotoActions">
+                  <label class="carnet-photo-button">
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      @change="onPhotoChange"
+                      :disabled="uploadingPhoto || !user"
+                    />
+                    <span>{{ uploadingPhoto ? 'Subiendo foto...' : 'Cargar / Tomar foto' }}</span>
+                  </label>
+                  <button
+                    type="button"
+                    class="carnet-photo-button secondary"
                     :disabled="uploadingPhoto || !user"
-                  />
-                  <span>{{ uploadingPhoto ? 'Subiendo foto...' : 'Cargar / Tomar foto' }}</span>
-                </label>
-                <button
-                  type="button"
-                  class="carnet-photo-button secondary"
-                  :disabled="uploadingPhoto || !user"
-                  @click="openCamera"
-                >
-                  <span>Usar cámara del dispositivo</span>
-                </button>
+                    @click="openCamera"
+                  >
+                    <span>Usar cámara del dispositivo</span>
+                  </button>
+                </template>
                 <p v-if="uploadMessage" class="carnet-photo-message">
                   {{ uploadMessage }}
                 </p>
@@ -301,6 +376,38 @@ onBeforeUnmount(() => {
   padding-right: 1.5rem;
 }
 
+.dashboard-topbar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.dashboard-theme-btn,
+.dashboard-logout-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.75rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border);
+  background-color: var(--card);
+  color: var(--foreground);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.2s, border-color 0.2s, color 0.2s;
+}
+
+.dashboard-theme-btn:hover {
+  background-color: var(--background);
+}
+
+.dashboard-logout-btn:hover {
+  border-color: var(--destructive);
+  color: var(--destructive);
+}
+
 .dashboard-header {
   max-width: 40rem;
   margin-left: auto;
@@ -354,9 +461,10 @@ onBeforeUnmount(() => {
   margin-right: auto;
   border-radius: 1rem;
   border: 1px solid var(--border);
-  background: oklch(0.2 0.01 160);
+  background: var(--card);
+  color: var(--card-foreground);
   padding: 1.75rem;
-  box-shadow: 0 18px 40px oklch(0 0 0 / 0.35);
+  box-shadow: 0 18px 40px oklch(0 0 0 / 0.16);
 }
 
 @media (min-width: 768px) {
@@ -428,18 +536,19 @@ onBeforeUnmount(() => {
   font-weight: 600;
   letter-spacing: 0.09em;
   text-transform: uppercase;
-  color: oklch(0.7 0 0);
+  color: var(--muted-foreground);
 }
 
 .carnet-value {
   margin: 0.1rem 0 0;
   font-family: 'Inter', system-ui, sans-serif;
   font-size: 0.9rem;
-  color: var(--foreground);
+  font-weight: 600;
+  color: var(--card-foreground);
 }
 
 .carnet-pendiente {
-  color: oklch(0.75 0.2 60);
+  color: oklch(0.58 0.18 60);
 }
 
 .carnet-qr {
@@ -447,16 +556,21 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.5rem;
+  width: 9.75rem;
+  box-sizing: border-box;
+  padding: 0.75rem;
   border-radius: 0.75rem;
-  background-color: oklch(0.15 0.005 160 / 0.9);
+  border: 1px solid var(--border);
+  background-color: var(--secondary);
 }
 
 .carnet-qr-caption {
   margin: 0;
   font-family: 'Inter', system-ui, sans-serif;
   font-size: 0.7rem;
-  color: oklch(0.8 0 0);
+  color: var(--muted-foreground);
+  word-break: break-all;
+  text-align: center;
 }
 
 .carnet-photo {
@@ -466,15 +580,26 @@ onBeforeUnmount(() => {
 }
 
 .carnet-photo-frame {
-  width: 5rem;
-  height: 5rem;
+  width: 9.75rem;
+  height: 9.75rem;
+  box-sizing: border-box;
   border-radius: 0.75rem;
   overflow: hidden;
-  border: 1px solid oklch(0.3 0.01 160);
-  background-color: oklch(0.16 0.005 160);
+  border: 1px solid var(--border);
+  background-color: var(--secondary);
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.carnet-photo-frame-clickable {
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.carnet-photo-frame-clickable:hover {
+  border-color: var(--primary);
+  transform: scale(1.03);
 }
 
 .carnet-photo-frame img {
@@ -486,7 +611,7 @@ onBeforeUnmount(() => {
 .carnet-photo-placeholder {
   font-family: 'Inter', system-ui, sans-serif;
   font-size: 0.7rem;
-  color: oklch(0.7 0 0);
+  color: var(--muted-foreground);
   text-align: center;
   padding: 0.5rem;
 }
@@ -498,18 +623,18 @@ onBeforeUnmount(() => {
   justify-content: center;
   padding: 0.375rem 0.75rem;
   border-radius: 999px;
-  background-color: oklch(0.2 0.01 160);
+  background-color: var(--primary);
   cursor: pointer;
 }
 
 .carnet-photo-button.secondary {
   margin-left: 0.25rem;
   background-color: transparent;
-  border: 1px solid oklch(0.35 0.01 160);
+  border: 1px solid var(--border);
 }
 
 .carnet-photo-button.secondary span {
-  color: oklch(0.85 0 0);
+  color: var(--foreground);
 }
 
 .carnet-photo-button span {
@@ -518,7 +643,7 @@ onBeforeUnmount(() => {
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: oklch(0.9 0 0);
+  color: var(--primary-foreground);
 }
 
 .carnet-photo-button input[type='file'] {
@@ -532,7 +657,15 @@ onBeforeUnmount(() => {
   margin: 0;
   font-family: 'Inter', system-ui, sans-serif;
   font-size: 0.7rem;
-  color: oklch(0.8 0 0);
+  color: var(--muted-foreground);
+}
+
+.carnet-photo-pending {
+  margin: 0;
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: oklch(0.58 0.18 60);
 }
 
 .carnet-photo-hint {

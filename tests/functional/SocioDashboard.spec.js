@@ -1,0 +1,233 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import { setTheme } from '@/composables/useTheme'
+
+const mockOnAuthStateChanged = vi.fn()
+const mockSignOut = vi.fn().mockResolvedValue()
+const mockFindByUid = vi.fn()
+const mockUpdate = vi.fn()
+const mockReplace = vi.fn()
+const mockStorageRef = vi.fn((_storage, path) => ({ path }))
+const mockUploadBytes = vi.fn()
+const mockGetDownloadURL = vi.fn()
+
+vi.mock('vue-router', () => ({
+  useRouter: () => ({
+    replace: (...args) => mockReplace(...args)
+  })
+}))
+
+vi.mock('firebase/auth', () => ({
+  onAuthStateChanged: (...args) => mockOnAuthStateChanged(...args),
+  signOut: (...args) => mockSignOut(...args)
+}))
+
+vi.mock('firebase/storage', () => ({
+  ref: (...args) => mockStorageRef(...args),
+  uploadBytes: (...args) => mockUploadBytes(...args),
+  getDownloadURL: (...args) => mockGetDownloadURL(...args)
+}))
+
+vi.mock('@/firebase', () => ({
+  auth: {},
+  storage: {}
+}))
+
+vi.mock('@/modules/carnet/services/SocioService', () => ({
+  SocioService: {
+    findByUid: (...args) => mockFindByUid(...args),
+    update: (...args) => mockUpdate(...args)
+  }
+}))
+
+import SocioDashboard from '@/modules/carnet/views/SocioDashboard.vue'
+
+function mountDashboard() {
+  return mount(SocioDashboard, {
+    global: {
+      stubs: {
+        QrcodeVue: { template: '<div data-testid="qr-stub" />' }
+      }
+    }
+  })
+}
+
+describe('SocioDashboard.vue (funcional)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+    setTheme('dark')
+  })
+
+  it('muestra datos del socio habilitado, botones si no tiene foto aprobada y permite alternar tema', async () => {
+    mockFindByUid.mockResolvedValue({
+      id: 'soc-1',
+      nombre: 'JUAN',
+      apellido: 'PEREZ',
+      dni: '35123456',
+      codigo: '1000',
+      estado: 'activo',
+      foto: '',
+      fotoAprobada: ''
+    })
+    mockOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      cb({ uid: 'uid-abc' })
+    })
+
+    const wrapper = mountDashboard()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('JUAN')
+    expect(wrapper.text()).toContain('PEREZ')
+    expect(wrapper.text()).toContain('1000')
+    expect(wrapper.text()).toContain('Carnet habilitado')
+    expect(wrapper.find('[data-testid="qr-stub"]').exists()).toBe(true)
+    expect(wrapper.find('.carnet-photo-frame img').exists()).toBe(false)
+    expect(wrapper.findAll('.carnet-photo-button').length).toBe(2)
+
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
+    await wrapper.find('.dashboard-theme-btn').trigger('click')
+    expect(document.documentElement.classList.contains('light')).toBe(true)
+    expect(localStorage.getItem('club_los_pinos_theme')).toBe('light')
+  })
+
+  it('NO muestra la foto en el carnet si fue subida pero aún no aprobada por el administrador', async () => {
+    mockFindByUid.mockResolvedValue({
+      id: 'soc-2',
+      nombre: 'PABLO',
+      apellido: 'PAROLA',
+      dni: '22387265',
+      codigo: '50000',
+      estado: 'activo',
+      foto: 'https://example.com/sin-aprobar.jpg',
+      fotoAprobada: ''
+    })
+    mockOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      cb({ uid: 'uid-pablo' })
+    })
+
+    const wrapper = mountDashboard()
+    await flushPromises()
+
+    expect(wrapper.find('.carnet-photo-frame img').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Foto pendiente de aprobación')
+  })
+
+  it('muestra fotoAprobada, oculta botones de carga y los habilita al hacer clic en la foto', async () => {
+    mockFindByUid.mockResolvedValue({
+      id: 'soc-3',
+      nombre: 'PABLO',
+      apellido: 'PAROLA',
+      dni: '22387265',
+      codigo: '50000',
+      estado: 'activo',
+      foto: 'https://example.com/aprobada.jpg',
+      fotoAprobada: 'https://example.com/aprobada.jpg'
+    })
+    mockOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      cb({ uid: 'uid-pablo' })
+    })
+
+    const wrapper = mountDashboard()
+    await flushPromises()
+
+    const img = wrapper.find('.carnet-photo-frame img')
+    expect(img.exists()).toBe(true)
+    expect(img.attributes('src')).toBe('https://example.com/aprobada.jpg')
+    expect(wrapper.findAll('.carnet-photo-button').length).toBe(0)
+
+    await wrapper.find('.carnet-photo-frame').trigger('click')
+    expect(wrapper.findAll('.carnet-photo-button').length).toBe(2)
+
+    await wrapper.find('.carnet-photo-frame').trigger('click')
+    expect(wrapper.findAll('.carnet-photo-button').length).toBe(0)
+  })
+
+  it('al cambiar la foto mantiene visible la foto aprobada anterior y sube a una ruta versionada sin pisarla', async () => {
+    const initialSocio = {
+      id: 'soc-4',
+      nombre: 'PABLO',
+      apellido: 'PAROLA',
+      dni: '22387265',
+      codigo: '50000',
+      estado: 'activo',
+      foto: 'https://example.com/anterior-aprobada.jpg',
+      fotoAprobada: 'https://example.com/anterior-aprobada.jpg'
+    }
+    mockFindByUid.mockResolvedValue(initialSocio)
+    mockOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      cb({ uid: 'uid-pablo' })
+    })
+    mockUploadBytes.mockResolvedValue({})
+    mockGetDownloadURL.mockResolvedValue('https://example.com/nueva-pendiente.jpg')
+    mockUpdate.mockResolvedValue({
+      ...initialSocio,
+      foto: 'https://example.com/nueva-pendiente.jpg',
+      fotoAprobada: 'https://example.com/anterior-aprobada.jpg'
+    })
+
+    const wrapper = mountDashboard()
+    await flushPromises()
+
+    await wrapper.find('.carnet-photo-frame').trigger('click')
+    const fileInput = wrapper.find('input[type="file"]')
+    const fakeFile = new File(['img'], 'nueva.jpg', { type: 'image/jpeg' })
+    Object.defineProperty(fileInput.element, 'files', { value: [fakeFile] })
+    await fileInput.trigger('change')
+    await flushPromises()
+
+    expect(mockStorageRef).toHaveBeenCalledTimes(1)
+    const uploadedPath = mockStorageRef.mock.calls[0][1]
+    expect(uploadedPath).toMatch(/^socios\/uid-pablo\/foto-\d+\.jpg$/)
+    expect(uploadedPath).not.toBe('socios/uid-pablo/foto-perfil.jpg')
+    expect(mockUpdate).toHaveBeenCalledWith('soc-4', {
+      foto: 'https://example.com/nueva-pendiente.jpg'
+    })
+
+    const img = wrapper.find('.carnet-photo-frame img')
+    expect(img.exists()).toBe(true)
+    expect(img.attributes('src')).toBe('https://example.com/anterior-aprobada.jpg')
+    expect(wrapper.text()).toContain('Nueva foto pendiente de aprobación')
+    expect(wrapper.findAll('.carnet-photo-button').length).toBe(0)
+  })
+
+  it('redirige a /ingreso y no renderiza el carnet si no hay usuario autenticado', async () => {
+    mockOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      cb(null)
+    })
+
+    const wrapper = mountDashboard()
+    await flushPromises()
+
+    expect(wrapper.find('.carnet-card').exists()).toBe(false)
+    expect(mockReplace).toHaveBeenCalledWith({
+      name: 'ingreso-socio',
+      query: { redirect: '/dashboard' }
+    })
+  })
+
+  it('al hacer clic en Salir cierra sesión en Firebase Auth y redirige a /ingreso', async () => {
+    mockFindByUid.mockResolvedValue({
+      id: 'soc-5',
+      nombre: 'PABLO',
+      apellido: 'PAROLA',
+      dni: '22387265',
+      codigo: '50000',
+      estado: 'activo',
+      foto: '',
+      fotoAprobada: ''
+    })
+    mockOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      cb({ uid: 'uid-pablo' })
+    })
+
+    const wrapper = mountDashboard()
+    await flushPromises()
+
+    await wrapper.find('.dashboard-logout-btn').trigger('click')
+    await flushPromises()
+
+    expect(mockSignOut).toHaveBeenCalledTimes(1)
+    expect(mockReplace).toHaveBeenCalledWith({ name: 'ingreso-socio' })
+  })
+})

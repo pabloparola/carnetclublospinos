@@ -1,9 +1,10 @@
 <script setup>
 import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { auth } from '@/firebase'
 import { signInWithEmailAndPassword } from 'firebase/auth'
 
+const route = useRoute()
 const router = useRouter()
 
 const form = ref({
@@ -25,7 +26,12 @@ async function onSubmit() {
   try {
     loading.value = true
     await signInWithEmailAndPassword(auth, form.value.mail, form.value.password)
-    await router.push('/dashboard')
+    const rawRedirect = route.query.redirect
+    const target =
+      typeof rawRedirect === 'string' && rawRedirect.startsWith('/') && !rawRedirect.startsWith('//')
+        ? rawRedirect
+        : '/dashboard'
+    await router.push(target)
   } catch (err) {
     console.error(err)
     if (err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password') {

@@ -22,3 +22,16 @@
   - `src/modules/carnet/models/Socio.js`, `src/modules/carnet/views/RegistroSocio.vue` y `src/modules/admin/views/AdminSocios.vue`: normalización en mayúsculas de `nombre` y `apellido` y eliminación de la validación mínima de 10 caracteres en `nombre`.
   - `openspec/changes/archive/` y `openspec/specs/`: archivado de artefactos SDD `registro-mail-template` y `tema-claro-oscuro`.
 - **Estado de verificación:** `PASS` (`npm run build` exitoso, `firestore.rules` y Hosting desplegados en `carnet-club-los-pinos`).
+
+
+## Carnet digital: tema claro/oscuro, regla de foto aprobada, guardia de sesión, logout, Storage y suite Vitest
+
+- **Resumen de contexto:** Habilitación de Firebase Storage (`storage.rules`), tema claro/oscuro en `/dashboard`, regla estricta de `fotoAprobada` con almacenamiento versionado sin sobrescribir la foto aprobada anterior, toggle de botones de foto al hacer clic, foto igualada al tamaño del QR (`9.75rem`), guardia de autenticación en Vue Router (`requiresAuth`), botón Salir (limpieza de sesión/cookies), cabeceras anti-caché PWA en `firebase.json` + recarga por `controllerchange` en `main.js`, configuración de Vitest + `@vue/test-utils` + `jsdom` (19 tests unitarios y funcionales), y archivo SDD de `dashboard-tema-claro-oscuro` y `regla-foto-aprobada-carnet`.
+- **Cambios principales:**
+  - `storage.rules` y `firebase.json`: habilitación de reglas de Firebase Storage y cabeceras anti-caché PWA para Hosting.
+  - `src/modules/carnet/views/SocioDashboard.vue`: tema claro/oscuro en `/dashboard`, regla estricta de `fotoAprobada` con almacenamiento versionado sin sobrescribir la foto aprobada anterior, toggle de botones de foto al hacer clic, foto igualada al tamaño del QR (`9.75rem`) y botón Salir con limpieza de sesión/cookies.
+  - `src/router/index.js` y `src/modules/carnet/views/IngresoSocio.vue`: guardia de autenticación en Vue Router (`requiresAuth`) e integración de ingreso/sesión.
+  - `src/main.js`: recarga automática por evento `controllerchange` para actualización de PWA.
+  - `vitest.config.js`, `package.json`, `package-lock.json` y `tests/`: configuración de Vitest + `@vue/test-utils` + `jsdom` y suite de 6 archivos / 19 tests unitarios y funcionales (`Socio`, `useTheme`, `MailTemplateService`, `RegistroSocio`, `RouterAuthGuard`, `SocioDashboard`).
+  - `openspec/changes/archive/` y `openspec/specs/`: archivado de artefactos SDD `dashboard-tema-claro-oscuro` y `regla-foto-aprobada-carnet`.
+- **Estado de verificación:** `PASS` (`npm test` 6/6 archivos, 19/19 tests en verde; `npm run build` exitoso; Hosting y Storage rules desplegados en `carnet-club-los-pinos`).

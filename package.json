@@ -7,6 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "generate-pwa-icons": "node scripts/generate-pwa-icons.js",
     "deploy": "npm run build && firebase deploy --only hosting",
     "seed": "node scripts/seed.js"
@@ -31,12 +33,15 @@
   "devDependencies": {
     "@tailwindcss/vite": "^4.2.1",
     "@vitejs/plugin-vue": "^6.0.2",
+    "@vue/test-utils": "^2.6.0",
     "autoprefixer": "^10.4.27",
     "dotenv": "^16.4.5",
+    "jsdom": "^29.1.1",
     "postcss": "^8.5.8",
     "sharp": "^0.34.5",
     "tailwindcss": "^4.2.1",
     "vite": "^7.3.1",
-    "vite-plugin-pwa": "^1.2.0"
+    "vite-plugin-pwa": "^1.2.0",
+    "vitest": "^5.1.2"
   }
 }
