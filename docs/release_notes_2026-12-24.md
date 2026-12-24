@@ -42,3 +42,13 @@
   - Carnet Digital (`/dashboard`): las cuotas familiares incluyen `integrantesUids` y `CuotaService.listByUid()` consulta cuotas propias + familiares para reflejar el estado de cuenta corriente en el carnet de cada asociado.
   - Seguridad y Backup: reglas para `grupos_familiares`, lectura de cuotas por `integrantesUids`, campos de grupo para `cajero` en `firestore.rules` y alta de `grupos_familiares` en `BACKUP_COLLECTIONS` (validado por el test guardia).
 - **Estado de verificación:** `PASS` (`npm test` 19/19 archivos / 77/77 tests, `npm run build` OK, `firebase deploy` de `firestore.rules` y Hosting OK).
+
+## QR Dinámico en Carnet Digital y Módulo de Portería (`/porteria`)
+
+- **Resumen de contexto:** Cierre del cambio archivado `qr-dinamico-porteria` para evitar plagio por capturas de pantalla mediante QR dinámico rotativo (con soporte offline en la PWA) y habilitar el control de acceso diario en `/porteria`.
+- **Cambios principales:**
+  - **Motor de QR dinámico anti-plagio** (`src/modules/carnet/utils/carnetQr.js`): payload firmado `CLP1|<uid>|<slot>|<sig8>` con rotación cada 60 segundos, tolerancia ±1 ventana y detección de QR vencido (captura de pantalla) o firma adulterada.
+  - **Carnet Digital (`/dashboard`, `SocioDashboard.vue`):** QR rotativo con cuenta regresiva (`QR dinámico • XXs`), caché local offline (`clp_carnet_offline_<uid>` limpiada al salir) y acceso directo a `/porteria` para roles habilitados.
+  - **Módulo de Portería (`/porteria`, `PorteriaDashboard.vue`, `PorteriaService.js`):** escáner de cámara trasera (`jsqr`) y búsqueda manual por DNI / N° de socio / QR, visualización estricta únicamente de `fotoAprobada`, semáforo de 4 estados (`HABILITADO`, `AVISO_VENCIDA`, `EN_MORA`, `DENEGADO`) reflejando deuda de Grupo Familiar, y registro inmutable de ingresos del día (`accesos_porteria`).
+  - **RBAC, Seguridad y Backup:** ruta `/porteria` protegida por `PERMISSIONS.CARNET_VALIDATE` (`src/router/index.js`, `AdminSocios.vue`), colección inmutable `accesos_porteria` en `firestore.rules` e incorporación en `BACKUP_COLLECTIONS` (`createOnly: true`, validado por el test guardia).
+- **Estado de verificación:** `PASS` (`npm test` 21/21 archivos / 88/88 tests, `npm run build` OK, `firebase deploy` de `firestore.rules` y Hosting OK).

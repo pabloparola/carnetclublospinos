@@ -74,7 +74,10 @@ function mountDashboard() {
   return mount(SocioDashboard, {
     global: {
       stubs: {
-        QrcodeVue: { template: '<div data-testid="qr-stub" />' }
+        QrcodeVue: {
+          props: ['value'],
+          template: '<div data-testid="qr-stub" :data-value="value" />'
+        }
       }
     }
   })
@@ -109,7 +112,10 @@ describe('SocioDashboard.vue (funcional)', () => {
     expect(wrapper.text()).toContain('PEREZ')
     expect(wrapper.text()).toContain('1000')
     expect(wrapper.text()).toContain('Carnet habilitado')
-    expect(wrapper.find('[data-testid="qr-stub"]').exists()).toBe(true)
+    const qrStub = wrapper.find('[data-testid="qr-stub"]')
+    expect(qrStub.exists()).toBe(true)
+    expect(qrStub.attributes('data-value')).toMatch(/^CLP1\|uid-abc\|\d+\|[0-9A-F]{8}$/)
+    expect(wrapper.find('[data-testid="qr-timer"]').text()).toContain('QR dinámico')
     expect(wrapper.find('.carnet-photo-frame img').exists()).toBe(false)
     expect(wrapper.findAll('.carnet-photo-button').length).toBe(2)
 
@@ -357,5 +363,40 @@ describe('SocioDashboard.vue (funcional)', () => {
     expect(wrapper.find('.carnet-card-mora').exists()).toBe(true)
     expect(wrapper.text()).toContain('En mora')
     expect(wrapper.text()).toContain('15.000')
+  })
+
+  it('muestra el carnet desde caché local en modo offline si Firestore no responde', async () => {
+    localStorage.setItem(
+      'clp_carnet_offline_uid-offline',
+      JSON.stringify({
+        socio: {
+          id: 'soc-off',
+          nombre: 'SOFIA',
+          apellido: 'OFFLINE',
+          dni: '38999000',
+          codigo: '2026',
+          estado: 'activo',
+          foto: '',
+          fotoAprobada: ''
+        },
+        cuotas: [],
+        tarifasMap: {},
+        cachedAt: Date.now()
+      })
+    )
+    mockFindByUid.mockRejectedValue(new Error('network offline'))
+    mockOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      cb({ uid: 'uid-offline', emailVerified: true })
+    })
+
+    const wrapper = mountDashboard()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('SOFIA')
+    expect(wrapper.text()).toContain('2026')
+    expect(wrapper.find('[data-testid="offline-badge"]').text()).toContain('Modo offline')
+    expect(wrapper.find('[data-testid="qr-stub"]').attributes('data-value')).toMatch(
+      /^CLP1\|uid-offline\|\d+\|[0-9A-F]{8}$/
+    )
   })
 })

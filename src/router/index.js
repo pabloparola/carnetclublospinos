@@ -15,6 +15,7 @@ import AdminGruposFamiliares from '@/modules/admin/views/AdminGruposFamiliares.v
 import ManagerDashboard from '@/modules/manager/views/ManagerDashboard.vue'
 import CajaDashboard from '@/modules/caja/views/CajaDashboard.vue'
 import VerificarComprobante from '@/modules/caja/views/VerificarComprobante.vue'
+import PorteriaDashboard from '@/modules/porteria/views/PorteriaDashboard.vue'
 
 export async function getAuthenticatedUser() {
   if (typeof auth?.authStateReady === 'function') {
@@ -111,6 +112,12 @@ export const routes = [
     name: 'verificar-comprobante-codigo',
     component: VerificarComprobante,
     meta: { requiresAuth: true, requiredPermission: PERMISSIONS.CUOTAS_MANAGE }
+  },
+  {
+    path: '/porteria',
+    name: 'porteria-dashboard',
+    component: PorteriaDashboard,
+    meta: { requiresAuth: true, requiredPermission: PERMISSIONS.CARNET_VALIDATE }
   }
 ]
 

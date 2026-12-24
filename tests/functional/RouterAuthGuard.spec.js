@@ -209,4 +209,26 @@ describe('Router Auth & RBAC Guard (funcional)', () => {
     expect(staffRouter.currentRoute.value.name).toBe('socio-dashboard')
     expect(staffRouter.currentRoute.value.query.denied).toBe('1')
   })
+
+  it('permite /porteria a portero y admin, y lo bloquea para socio', async () => {
+    mockAuth.currentUser = { uid: 'uid-portero' }
+    mockLoadUserAccess.mockResolvedValue({ uid: 'uid-portero', roles: ['portero'], activo: true })
+    const porteroRouter = buildTestRouter()
+    await porteroRouter.push('/porteria')
+    await porteroRouter.isReady()
+    expect(porteroRouter.currentRoute.value.name).toBe('porteria-dashboard')
+
+    mockLoadUserAccess.mockResolvedValue({ uid: 'uid-admin', roles: ['admin'], activo: true })
+    const adminRouter = buildTestRouter()
+    await adminRouter.push('/porteria')
+    await adminRouter.isReady()
+    expect(adminRouter.currentRoute.value.name).toBe('porteria-dashboard')
+
+    mockLoadUserAccess.mockResolvedValue({ uid: 'uid-socio', roles: ['socio'], activo: true })
+    const socioRouter = buildTestRouter()
+    await socioRouter.push('/porteria')
+    await socioRouter.isReady()
+    expect(socioRouter.currentRoute.value.name).toBe('socio-dashboard')
+    expect(socioRouter.currentRoute.value.query.denied).toBe('1')
+  })
 })

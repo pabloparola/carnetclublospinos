@@ -2,7 +2,7 @@
 import { computed, ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import QrcodeVue from 'qrcode.vue'
-import { ClipboardCheck, LogOut, Moon, ShieldCheck, Sun, Wallet } from 'lucide-vue-next'
+import { ClipboardCheck, LogOut, Moon, QrCode, ShieldCheck, Sun, Wallet } from 'lucide-vue-next'
 import { onAuthStateChanged, sendEmailVerification, signOut } from 'firebase/auth'
 import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage'
 import { auth, storage } from '@/firebase'
@@ -10,6 +10,10 @@ import { SocioService } from '../services/SocioService'
 import { CuotaService } from '@/modules/caja/services/CuotaService'
 import { TarifaService } from '@/modules/caja/services/TarifaService'
 import { evaluarEstadoDeudaSocio, formatARS } from '@/modules/caja/utils/cuotasCalculator'
+import {
+  buildDynamicCarnetQr,
+  getSecondsUntilNextQrRotation
+} from '../utils/carnetQr'
 import { useTheme } from '@/composables/useTheme'
 import { PERMISSIONS } from '@/services/auth/permissions'
 import { useUserAccess } from '@/stores/user/useUserAccess'
@@ -34,7 +38,55 @@ const showPhotoActions = ref(false)
 const showCamera = ref(false)
 const cameraError = ref('')
 const videoEl = ref(null)
+const nowMs = ref(Date.now())
+const isOfflineSnapshot = ref(false)
 let mediaStream = null
+let qrTimer = null
+
+const OFFLINE_CARNET_KEY_PREFIX = 'clp_carnet_offline_'
+
+function saveOfflineCarnetSnapshot(uid, socioDoc, cuotas, tMap) {
+  if (!uid || typeof localStorage === 'undefined') return
+  try {
+    localStorage.setItem(
+      `${OFFLINE_CARNET_KEY_PREFIX}${uid}`,
+      JSON.stringify({
+        socio: socioDoc,
+        cuotas: cuotas || [],
+        tarifasMap: tMap || {},
+        cachedAt: Date.now()
+      })
+    )
+  } catch {
+    // Ignorar errores de cuota de almacenamiento local
+  }
+}
+
+function loadOfflineCarnetSnapshot(uid) {
+  if (!uid || typeof localStorage === 'undefined') return null
+  try {
+    const raw = localStorage.getItem(`${OFFLINE_CARNET_KEY_PREFIX}${uid}`)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    return parsed?.socio ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+function clearOfflineCarnetSnapshot(uid) {
+  if (!uid || typeof localStorage === 'undefined') return
+  try {
+    localStorage.removeItem(`${OFFLINE_CARNET_KEY_PREFIX}${uid}`)
+  } catch {
+    // noop
+  }
+}
+
+const dynamicQrValue = computed(() =>
+  user.value?.uid ? buildDynamicCarnetQr(user.value.uid, nowMs.value) : ''
+)
+const qrSecondsLeft = computed(() => getSecondsUntilNextQrRotation(nowMs.value))
 
 const isEmailVerified = computed(() =>
   Boolean(user.value?.emailVerified || socio.value?.mailVerificado)
@@ -85,20 +137,27 @@ async function onLogout() {
         }
       }
     }
+    clearOfflineCarnetSnapshot(user.value?.uid)
     clearUserAccess()
     user.value = null
     socio.value = null
+    isOfflineSnapshot.value = false
     await router.replace({ name: 'ingreso-socio' })
   }
 }
 
 onMounted(() => {
+  qrTimer = setInterval(() => {
+    nowMs.value = Date.now()
+  }, 1000)
+
   onAuthStateChanged(auth, async (currentUser) => {
     loading.value = true
     try {
       if (!currentUser) {
         user.value = null
         socio.value = null
+        isOfflineSnapshot.value = false
         errorMessage.value = 'Debes iniciar sesión para ver tu carnet.'
         await router.replace({ name: 'ingreso-socio', query: { redirect: '/dashboard' } })
         return
@@ -127,6 +186,7 @@ onMounted(() => {
         }
         socio.value = socioDoc
         errorMessage.value = ''
+        isOfflineSnapshot.value = false
         try {
           const [cuotas, tMap] = await Promise.all([
             CuotaService.listByUid(currentUser.uid),
@@ -137,20 +197,25 @@ onMounted(() => {
         } catch (cuotaErr) {
           console.warn('No se pudo consultar el estado de cuotas del socio', cuotaErr)
         }
+        saveOfflineCarnetSnapshot(currentUser.uid, socio.value, cuotasSocio.value, tarifasMap.value)
       }
     } catch (err) {
       console.error(err)
-      errorMessage.value = 'Ocurrió un error al cargar tu carnet.'
+      const cached = loadOfflineCarnetSnapshot(currentUser?.uid)
+      if (cached?.socio) {
+        socio.value = cached.socio
+        cuotasSocio.value = cached.cuotas || []
+        tarifasMap.value = cached.tarifasMap || {}
+        isOfflineSnapshot.value = true
+        errorMessage.value = ''
+      } else {
+        errorMessage.value = 'Ocurrió un error al cargar tu carnet.'
+      }
     } finally {
       loading.value = false
     }
   })
 })
-
-const qrValue = () => {
-  if (!user.value) return ''
-  return user.value.uid
-}
 
 async function onPhotoChange(event) {
   uploadMessage.value = ''
@@ -245,6 +310,10 @@ async function takePhoto() {
 }
 
 onBeforeUnmount(() => {
+  if (qrTimer) {
+    clearInterval(qrTimer)
+    qrTimer = null
+  }
   if (mediaStream) {
     mediaStream.getTracks().forEach((t) => t.stop())
   }
@@ -255,6 +324,15 @@ onBeforeUnmount(() => {
   <section class="dashboard-section">
     <div class="dashboard-container">
       <div class="dashboard-topbar">
+        <RouterLink
+          v-if="user && can(PERMISSIONS.CARNET_VALIDATE)"
+          to="/porteria"
+          class="dashboard-theme-btn"
+          style="text-decoration: none;"
+        >
+          <QrCode :size="16" />
+          <span>Portería</span>
+        </RouterLink>
         <RouterLink
           v-if="user && can(PERMISSIONS.CUOTAS_MANAGE)"
           to="/caja"
@@ -432,9 +510,15 @@ onBeforeUnmount(() => {
             </div>
 
             <div class="carnet-qr">
-              <QrcodeVue :value="qrValue()" :size="132" level="M" />
+              <QrcodeVue :value="dynamicQrValue" :size="132" level="M" />
+              <p class="carnet-qr-timer" data-testid="qr-timer">
+                QR dinámico • {{ qrSecondsLeft }}s
+              </p>
+              <p v-if="isOfflineSnapshot" class="carnet-qr-offline" data-testid="offline-badge">
+                Modo offline
+              </p>
               <p class="carnet-qr-caption">
-                UID: {{ user?.uid || '—' }}
+                N° {{ socio?.codigo || '—' }}
               </p>
             </div>
           </div>
@@ -540,6 +624,7 @@ onBeforeUnmount(() => {
 
 .dashboard-topbar {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.5rem;
   margin-bottom: 0.75rem;
@@ -732,6 +817,27 @@ onBeforeUnmount(() => {
   border-radius: 0.75rem;
   border: 1px solid var(--border);
   background-color: var(--secondary);
+}
+
+.carnet-qr-timer {
+  margin: 0;
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--primary);
+  text-align: center;
+}
+
+.carnet-qr-offline {
+  margin: 0;
+  padding: 0.15rem 0.45rem;
+  border-radius: 999px;
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 0.65rem;
+  font-weight: 600;
+  background-color: oklch(0.62 0.16 65 / 0.18);
+  color: oklch(0.55 0.16 65);
+  text-align: center;
 }
 
 .carnet-qr-caption {

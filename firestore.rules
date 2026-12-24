@@ -134,6 +134,15 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Registro inmutable de accesos validados en Portería
+    match /accesos_porteria/{accesoId} {
+      allow read: if hasAnyRole(['admin', 'administrativo', 'portero', 'cajero', 'manager']);
+      allow create: if isAdmin()
+        || (hasAnyRole(['portero', 'administrativo', 'cajero', 'manager'])
+            && request.resource.data.porteroUid == request.auth.uid);
+      allow update, delete: if false;
+    }
+
     // Comprobantes oficiales con QR antifraude (acceso exclusivo cajero y admin; nunca se borran)
     match /comprobantes/{codigo} {
       allow read, create, update: if hasAnyRole(['admin', 'cajero']);

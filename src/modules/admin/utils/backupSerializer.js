@@ -27,6 +27,12 @@ export const BACKUP_COLLECTIONS = Object.freeze([
     createOnly: true
   },
   {
+    name: 'accesos_porteria',
+    label: 'Accesos de Portería',
+    description: 'Registro inmutable de controles e ingresos validados en Portería (solo agrega faltantes).',
+    createOnly: true
+  },
+  {
     name: 'comprobantes',
     label: 'Comprobantes de Pago',
     description: 'Recibos emitidos con código QR único de verificación y estado vigente/anulado.'
