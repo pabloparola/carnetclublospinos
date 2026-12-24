@@ -15,9 +15,27 @@ import {
   Mail,
   Pencil,
   Trash2,
+  UserMinus,
+  UserPlus,
+  ShieldCheck,
   X
 } from 'lucide-vue-next'
 import { AdminSocioService, INITIAL_SOCIO_NUMBER } from '../services/AdminSocioService'
+import { ACTIVIDADES_PRINCIPALES, esColaborador } from '@/modules/carnet/constants/actividades'
+import { PERMISSIONS } from '@/services/auth/permissions'
+import { useUserAccess } from '@/stores/user/useUserAccess'
+
+const { can, deportesAsignados, loadUserAccess } = useUserAccess()
+
+const availableActividadesForCreate = computed(() => {
+  if (can(PERMISSIONS.SOCIOS_MANAGE)) {
+    return ACTIVIDADES_PRINCIPALES
+  }
+  const assigned = deportesAsignados.value.map((d) => String(d || '').toUpperCase())
+  return ACTIVIDADES_PRINCIPALES.filter(
+    (a) => a.codigo === 'COLABORADOR' || assigned.includes(a.codigo)
+  )
+})
 
 const currentUser = ref(auth.currentUser)
 const loading = ref(true)
@@ -30,6 +48,20 @@ const siguienteNumero = ref(INITIAL_SOCIO_NUMBER)
 const activeTab = ref('pendientes') // 'pendientes' | 'fotos' | 'activos' | 'todos'
 const searchQuery = ref('')
 const codigoInputs = ref({})
+const showCreateModal = ref(false)
+const createForm = ref({
+  nombre: '',
+  apellido: '',
+  dni: '',
+  nacimiento: '',
+  mail: '',
+  telefono: '',
+  actividadId: '',
+  codigo: '',
+  estado: 'activo',
+  password: ''
+})
+
 const editingSocio = ref(null)
 const editForm = ref({
   nombre: '',
@@ -50,6 +82,7 @@ const filteredSocios = computed(() => {
       if (activeTab.value === 'pendientes') return s.estado === 'pendiente_aprobacion'
       if (activeTab.value === 'fotos') return Boolean(s.foto && s.foto !== s.fotoAprobada)
       if (activeTab.value === 'activos') return s.estado === 'activo'
+      if (activeTab.value === 'bajas') return s.estado === 'baja'
       return true
     })
     .filter((s) => {
@@ -63,6 +96,7 @@ const counts = computed(() => ({
   pendientes: socios.value.filter((s) => s.estado === 'pendiente_aprobacion').length,
   fotos: socios.value.filter((s) => Boolean(s.foto && s.foto !== s.fotoAprobada)).length,
   activos: socios.value.filter((s) => s.estado === 'activo').length,
+  bajas: socios.value.filter((s) => s.estado === 'baja').length,
   todos: socios.value.length
 }))
 
@@ -172,6 +206,54 @@ async function onRechazarFoto(socio) {
   }
 }
 
+function abrirCreacion() {
+  errorMessage.value = ''
+  successMessage.value = ''
+  const canActivate = can(PERMISSIONS.SOCIOS_MANAGE)
+  const firstAct = availableActividadesForCreate.value[0]?.codigo || ''
+  createForm.value = {
+    nombre: '',
+    apellido: '',
+    dni: '',
+    nacimiento: '',
+    mail: '',
+    telefono: '',
+    actividadId: firstAct,
+    codigo: canActivate ? String(siguienteNumero.value) : '',
+    estado: canActivate ? 'activo' : 'pendiente_aprobacion',
+    password: ''
+  }
+  showCreateModal.value = true
+}
+
+function cerrarCreacion() {
+  showCreateModal.value = false
+}
+
+async function onCrearSocio() {
+  errorMessage.value = ''
+  successMessage.value = ''
+  busyId.value = '__create__'
+  try {
+    const created = await AdminSocioService.crearSocio(createForm.value)
+    socios.value.unshift(created)
+    const nextNum = await AdminSocioService.getSiguienteNumero(socios.value)
+    siguienteNumero.value = nextNum
+    codigoInputs.value[created.id] = created.codigo || String(nextNum)
+    for (const s of socios.value) {
+      if (!s.codigo && s.id !== created.id) {
+        codigoInputs.value[s.id] = String(nextNum)
+      }
+    }
+    successMessage.value = `Socio ${created.nombre} ${created.apellido} dado de alta correctamente${created.codigo ? ` con número ${created.codigo}` : ' (pendiente de aprobación)'}.`
+    cerrarCreacion()
+  } catch (err) {
+    errorMessage.value = err.message || 'No se pudo dar de alta el socio.'
+  } finally {
+    busyId.value = null
+  }
+}
+
 function abrirEdicion(socio) {
   editingSocio.value = socio
   editForm.value = {
@@ -211,6 +293,27 @@ async function onGuardarEdicion() {
   }
 }
 
+async function onDarDeBaja(socio) {
+  const motivo = window.prompt(
+    `Motivo de la baja de ${socio.nombre} ${socio.apellido} (conserva el historial):`,
+    ''
+  )
+  if (motivo === null) return
+  errorMessage.value = ''
+  successMessage.value = ''
+  busyId.value = socio.id
+  try {
+    const updated = await AdminSocioService.darDeBajaSocio(socio.id, motivo)
+    const idx = socios.value.findIndex((x) => x.id === socio.id)
+    if (idx !== -1) socios.value[idx] = updated
+    successMessage.value = `Socio ${updated.nombre} ${updated.apellido} dado de baja (baja lógica).`
+  } catch (err) {
+    errorMessage.value = err.message || 'No se pudo dar de baja al socio.'
+  } finally {
+    busyId.value = null
+  }
+}
+
 async function onEliminarSocio(socio) {
   const confirmado = window.confirm(
     `¿Seguro que querés eliminar al socio ${socio.nombre} ${socio.apellido} (DNI ${socio.dni || '—'})? Esta acción no se puede deshacer.`
@@ -233,8 +336,11 @@ async function onEliminarSocio(socio) {
 }
 
 onMounted(() => {
-  onAuthStateChanged(auth, (user) => {
+  onAuthStateChanged(auth, async (user) => {
     currentUser.value = user
+    if (user) {
+      await loadUserAccess(user)
+    }
     loadSocios()
   })
 })
@@ -265,6 +371,15 @@ onMounted(() => {
             Próximo N°: {{ siguienteNumero }}
           </span>
           <button
+            v-if="can(PERMISSIONS.SOCIOS_CREATE)"
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-800 px-3.5 py-2 text-sm font-semibold text-white hover:bg-emerald-900"
+            @click="abrirCreacion"
+          >
+            <UserPlus class="h-4 w-4" />
+            Nuevo Socio
+          </button>
+          <button
             type="button"
             class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
             @click="loadSocios"
@@ -273,6 +388,15 @@ onMounted(() => {
             Actualizar
           </button>
           <RouterLink
+            v-if="can(PERMISSIONS.ROLES_MANAGE)"
+            to="/admin/usuarios"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <ShieldCheck class="h-4 w-4" />
+            Usuarios y Roles
+          </RouterLink>
+          <RouterLink
+            v-if="can(PERMISSIONS.MAIL_TEMPLATES_MANAGE)"
             to="/admin/templates-mail"
             class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
@@ -329,6 +453,7 @@ onMounted(() => {
                 { id: 'pendientes', label: `Pendientes (${counts.pendientes})` },
                 { id: 'fotos', label: `Fotos (${counts.fotos})` },
                 { id: 'activos', label: `Activos (${counts.activos})` },
+                { id: 'bajas', label: `Bajas (${counts.bajas})` },
                 { id: 'todos', label: `Todos (${counts.todos})` }
               ]"
               :key="tab.id"
@@ -388,6 +513,7 @@ onMounted(() => {
                   :class="{
                     'bg-amber-100 text-amber-900': socio.estado === 'pendiente_aprobacion',
                     'bg-emerald-100 text-emerald-900': socio.estado === 'activo',
+                    'bg-slate-200 text-slate-700': socio.estado === 'baja',
                     'bg-red-100 text-red-900': socio.estado === 'rechazado'
                   }"
                 >
@@ -396,7 +522,16 @@ onMounted(() => {
               </div>
 
               <div class="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
-                <div><span class="font-semibold">Actividad:</span> {{ socio.actividadId || 'Sin especificar' }}</div>
+                <div>
+                  <span class="font-semibold">Actividad:</span>
+                  {{ socio.actividadId || 'Sin especificar' }}
+                  <span
+                    v-if="esColaborador(socio.actividadId) || socio.cobraCuota === false"
+                    class="ml-1 inline-block rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-800"
+                  >
+                    Sin deporte • Sin cuota
+                  </span>
+                </div>
                 <div><span class="font-semibold">Código:</span> {{ socio.codigo || 'Sin asignar' }}</div>
                 <div><span class="font-semibold">Teléfono:</span> {{ socio.telefono || '—' }}</div>
                 <div><span class="font-semibold">Nacimiento:</span> {{ socio.nacimiento || '—' }}</div>
@@ -405,7 +540,7 @@ onMounted(() => {
 
             <!-- Revisión de foto pendiente -->
             <div
-              v-if="socio.foto && socio.foto !== socio.fotoAprobada"
+              v-if="can(PERMISSIONS.SOCIOS_APPROVE_PHOTO) && socio.foto && socio.foto !== socio.fotoAprobada"
               class="space-y-2 rounded-xl border border-sky-200 bg-sky-50 p-3"
             >
               <div class="flex items-center gap-2 text-xs font-semibold text-sky-900">
@@ -442,7 +577,7 @@ onMounted(() => {
             </div>
 
             <!-- Aprobación de registración -->
-            <div class="space-y-2 border-t border-slate-100 pt-3">
+            <div v-if="can(PERMISSIONS.SOCIOS_MANAGE)" class="space-y-2 border-t border-slate-100 pt-3">
               <label class="block text-xs font-semibold text-slate-700">
                 Número de socio
               </label>
@@ -494,10 +629,22 @@ onMounted(() => {
                   Editar
                 </button>
                 <button
+                  v-if="can(PERMISSIONS.SOCIOS_BAJA) && socio.estado !== 'baja'"
+                  type="button"
+                  :disabled="busyId === socio.id"
+                  class="inline-flex items-center justify-center gap-1 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-50 disabled:opacity-60"
+                  title="Baja lógica (conserva historial)"
+                  @click="onDarDeBaja(socio)"
+                >
+                  <UserMinus class="h-3.5 w-3.5" />
+                  Dar de baja
+                </button>
+                <button
+                  v-if="can(PERMISSIONS.SOCIOS_DELETE)"
                   type="button"
                   :disabled="busyId === socio.id"
                   class="inline-flex items-center justify-center gap-1 rounded-lg border border-red-300 bg-white px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
-                  title="Eliminar socio"
+                  title="Eliminar definitivamente (solo admin)"
                   @click="onEliminarSocio(socio)"
                 >
                   <Trash2 class="h-3.5 w-3.5" />
@@ -506,6 +653,151 @@ onMounted(() => {
               </div>
             </div>
           </article>
+        </div>
+      </div>
+
+      <!-- Modal de alta de nuevo socio -->
+      <div
+        v-if="showCreateModal"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      >
+        <div class="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+          <div class="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+            <h2 class="text-lg font-bold text-slate-900">
+              Dar de alta nuevo socio
+            </h2>
+            <button
+              type="button"
+              class="rounded-lg p-1 text-slate-500 hover:bg-slate-100"
+              @click="cerrarCreacion"
+            >
+              <X class="h-5 w-5" />
+            </button>
+          </div>
+
+          <form class="space-y-3" @submit.prevent="onCrearSocio">
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label class="mb-1 block text-xs font-semibold text-slate-700">Nombre *</label>
+                <input
+                  v-model="createForm.nombre"
+                  type="text"
+                  required
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs font-semibold text-slate-700">Apellido *</label>
+                <input
+                  v-model="createForm.apellido"
+                  type="text"
+                  required
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs font-semibold text-slate-700">DNI *</label>
+                <input
+                  v-model="createForm.dni"
+                  type="text"
+                  required
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs font-semibold text-slate-700">Nacimiento</label>
+                <input
+                  v-model="createForm.nacimiento"
+                  type="date"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs font-semibold text-slate-700">Email</label>
+                <input
+                  v-model="createForm.mail"
+                  type="email"
+                  placeholder="socio@ejemplo.com"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs font-semibold text-slate-700">Teléfono</label>
+                <input
+                  v-model="createForm.telefono"
+                  type="text"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs font-semibold text-slate-700">Actividad principal *</label>
+                <select
+                  v-model="createForm.actividadId"
+                  required
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+                >
+                  <option disabled value="">Seleccioná una opción</option>
+                  <option
+                    v-for="act in availableActividadesForCreate"
+                    :key="act.codigo"
+                    :value="act.codigo"
+                  >
+                    {{ act.nombre }}
+                  </option>
+                </select>
+                <p v-if="esColaborador(createForm.actividadId)" class="mt-1 text-[11px] font-medium text-indigo-700">
+                  Colaborador: no habilitado para deportes • Exento de cuota.
+                </p>
+              </div>
+              <div>
+                <label class="mb-1 block text-xs font-semibold text-slate-700">Estado inicial</label>
+                <select
+                  v-model="createForm.estado"
+                  :disabled="!can(PERMISSIONS.SOCIOS_MANAGE)"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none disabled:bg-slate-100"
+                >
+                  <option value="pendiente_aprobacion">pendiente_aprobacion</option>
+                  <option v-if="can(PERMISSIONS.SOCIOS_MANAGE)" value="activo">activo</option>
+                </select>
+              </div>
+              <div v-if="can(PERMISSIONS.SOCIOS_MANAGE)">
+                <label class="mb-1 block text-xs font-semibold text-slate-700">Número de socio</label>
+                <input
+                  v-model="createForm.codigo"
+                  type="text"
+                  :placeholder="`Ej: ${siguienteNumero}`"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs font-semibold text-slate-700">Contraseña de acceso (opcional)</label>
+                <input
+                  v-model="createForm.password"
+                  type="password"
+                  minlength="6"
+                  placeholder="Opcional (mín. 6 car.)"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div class="flex justify-end gap-2 border-t border-slate-100 pt-4">
+              <button
+                type="button"
+                class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                @click="cerrarCreacion"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                :disabled="busyId === '__create__'"
+                class="rounded-lg bg-emerald-800 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-60"
+              >
+                {{ busyId === '__create__' ? 'Creando...' : 'Crear socio' }}
+              </button>
+            </div>
+          </form>
         </div>
       </div>
 
@@ -586,11 +878,17 @@ onMounted(() => {
                   class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
                 >
                   <option value="">Sin especificar</option>
-                  <option value="RUGBY">Rugby</option>
-                  <option value="HOCKEY">Hockey</option>
-                  <option value="ACTIVO">Socio Activo</option>
-                  <option value="ADHERENTE">Socio Adherente</option>
+                  <option
+                    v-for="act in ACTIVIDADES_PRINCIPALES"
+                    :key="act.codigo"
+                    :value="act.codigo"
+                  >
+                    {{ act.nombre }}
+                  </option>
                 </select>
+                <p v-if="esColaborador(editForm.actividadId)" class="mt-1 text-[11px] text-indigo-700">
+                  No habilitado para deportes • Exento de cuota.
+                </p>
               </div>
               <div>
                 <label class="mb-1 block text-xs font-semibold text-slate-700">Número de socio</label>
@@ -610,6 +908,7 @@ onMounted(() => {
               >
                 <option value="pendiente_aprobacion">pendiente_aprobacion</option>
                 <option value="activo">activo</option>
+                <option value="baja">baja</option>
                 <option value="rechazado">rechazado</option>
               </select>
             </div>

@@ -1,16 +1,21 @@
 |<script setup>
 import { computed, ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
-import { useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import QrcodeVue from 'qrcode.vue'
-import { LogOut, Moon, Sun } from 'lucide-vue-next'
+import { LogOut, Moon, ShieldCheck, Sun } from 'lucide-vue-next'
 import { onAuthStateChanged, signOut } from 'firebase/auth'
 import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage'
 import { auth, storage } from '@/firebase'
 import { SocioService } from '../services/SocioService'
 import { useTheme } from '@/composables/useTheme'
+import { PERMISSIONS } from '@/services/auth/permissions'
+import { useUserAccess } from '@/stores/user/useUserAccess'
 
+const route = useRoute()
 const router = useRouter()
 const { isDark, toggleTheme } = useTheme()
+const { can, loadUserAccess, clearUserAccess } = useUserAccess()
+const accessDenied = computed(() => route?.query?.denied === '1')
 
 const user = ref(null)
 const socio = ref(null)
@@ -45,6 +50,7 @@ async function onLogout() {
         }
       }
     }
+    clearUserAccess()
     user.value = null
     socio.value = null
     await router.replace({ name: 'ingreso-socio' })
@@ -64,6 +70,7 @@ onMounted(() => {
       }
 
       user.value = currentUser
+      await loadUserAccess(currentUser)
       const socioDoc = await SocioService.findByUid(currentUser.uid)
       if (!socioDoc) {
         errorMessage.value = 'No se encontró un registro de socio asociado a este usuario.'
@@ -188,6 +195,15 @@ onBeforeUnmount(() => {
   <section class="dashboard-section">
     <div class="dashboard-container">
       <div class="dashboard-topbar">
+        <RouterLink
+          v-if="user && can(PERMISSIONS.SOCIOS_CREATE)"
+          to="/admin/socios"
+          class="dashboard-theme-btn"
+          style="text-decoration: none;"
+        >
+          <ShieldCheck :size="16" />
+          <span>{{ can(PERMISSIONS.SOCIOS_MANAGE) ? 'Administración' : 'Gestión Socios' }}</span>
+        </RouterLink>
         <button
           type="button"
           class="dashboard-theme-btn"
@@ -212,6 +228,9 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <div class="dashboard-header">
+        <p v-if="accessDenied" class="dashboard-denied">
+          No tenés permisos para acceder a esa sección administrativa.
+        </p>
         <p class="dashboard-label">Mi Carnet Digital</p>
         <h2 class="dashboard-title">Socio Club Los Pinos</h2>
         <p class="dashboard-desc">
@@ -775,6 +794,17 @@ onBeforeUnmount(() => {
 }
 
 .dashboard-error {
+  color: var(--destructive);
+}
+
+.dashboard-denied {
+  margin: 0 auto 0.75rem;
+  max-width: 28rem;
+  padding: 0.5rem 0.85rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--destructive);
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 0.8rem;
   color: var(--destructive);
 }
 </style>

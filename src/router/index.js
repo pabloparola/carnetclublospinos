@@ -1,12 +1,15 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { onAuthStateChanged } from 'firebase/auth'
 import { auth } from '@/firebase'
+import { PERMISSIONS, hasPermission } from '@/services/auth/permissions'
+import { loadUserAccess } from '@/stores/user/useUserAccess'
 import Landing from '@/modules/landing/views/Landing.vue'
 import RegistroSocio from '@/modules/carnet/views/RegistroSocio.vue'
 import IngresoSocio from '@/modules/carnet/views/IngresoSocio.vue'
 import SocioDashboard from '@/modules/carnet/views/SocioDashboard.vue'
 import AdminMailTemplates from '@/modules/admin/views/AdminMailTemplates.vue'
 import AdminSocios from '@/modules/admin/views/AdminSocios.vue'
+import AdminUsuarios from '@/modules/admin/views/AdminUsuarios.vue'
 
 export async function getAuthenticatedUser() {
   if (typeof auth?.authStateReady === 'function') {
@@ -54,13 +57,19 @@ export const routes = [
     path: '/admin/templates-mail',
     name: 'admin-mail-templates',
     component: AdminMailTemplates,
-    meta: { requiresAuth: true }
+    meta: { requiresAuth: true, requiredPermission: PERMISSIONS.MAIL_TEMPLATES_MANAGE }
   },
   {
     path: '/admin/socios',
     name: 'admin-socios',
     component: AdminSocios,
-    meta: { requiresAuth: true }
+    meta: { requiresAuth: true, requiredPermission: PERMISSIONS.SOCIOS_CREATE }
+  },
+  {
+    path: '/admin/usuarios',
+    name: 'admin-usuarios',
+    component: AdminUsuarios,
+    meta: { requiresAuth: true, requiredPermission: PERMISSIONS.ROLES_MANAGE }
   }
 ]
 
@@ -69,7 +78,7 @@ export const router = createRouter({
   routes
 })
 
-router.beforeEach(async (to) => {
+export async function authGuard(to) {
   if (!to.meta?.requiresAuth) return true
   const user = await getAuthenticatedUser()
   if (!user) {
@@ -78,6 +87,17 @@ router.beforeEach(async (to) => {
       query: { redirect: to.fullPath }
     }
   }
+  if (to.meta?.requiredPermission) {
+    const profile = await loadUserAccess(user)
+    if (!profile?.activo || !hasPermission(profile.roles, to.meta.requiredPermission)) {
+      return {
+        name: 'socio-dashboard',
+        query: { denied: '1' }
+      }
+    }
+  }
   return true
-})
+}
+
+router.beforeEach(authGuard)
 

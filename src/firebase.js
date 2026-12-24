@@ -7,7 +7,7 @@ import { getStorage } from 'firebase/storage'
 const viteEnv = typeof import.meta !== 'undefined' ? import.meta.env : undefined
 const env = viteEnv ?? process.env
 
-const firebaseConfig = {
+export const firebaseConfig = {
   apiKey: env.VITE_FIREBASE_API_KEY,
   authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
   projectId: env.VITE_FIREBASE_PROJECT_ID,

@@ -1,4 +1,6 @@
-import { db } from '@/firebase'
+import { db, firebaseConfig } from '@/firebase'
+import { deleteApp, initializeApp } from 'firebase/app'
+import { createUserWithEmailAndPassword, getAuth, sendEmailVerification, signOut } from 'firebase/auth'
 import {
   collection,
   doc,
@@ -9,7 +11,10 @@ import {
   serverTimestamp,
   where
 } from 'firebase/firestore'
+import { Socio } from '@/modules/carnet/models/Socio'
 import { SocioService } from '@/modules/carnet/services/SocioService'
+import { getActividadMeta } from '@/modules/carnet/constants/actividades'
+import { MailService } from '@/services/mail/MailService'
 
 const sociosCollection = collection(db, 'socios')
 const contadorSociosRef = doc(db, 'contadores', 'socios')
@@ -138,6 +143,9 @@ export class AdminSocioService {
       }
     }
 
+    const actividadId = String(data?.actividadId || '').trim().toUpperCase()
+    const actividadMeta = getActividadMeta(actividadId)
+
     const payload = {
       nombre,
       apellido: String(data?.apellido || '').trim().toUpperCase(),
@@ -145,7 +153,9 @@ export class AdminSocioService {
       nacimiento: data?.nacimiento || '',
       mail: String(data?.mail || '').trim(),
       telefono: String(data?.telefono || '').trim(),
-      actividadId: String(data?.actividadId || '').trim(),
+      actividadId,
+      permiteDeporte: actividadMeta ? actividadMeta.permiteDeporte : true,
+      cobraCuota: actividadMeta ? actividadMeta.cobraCuota : true,
       codigo,
       estado: data?.estado || 'pendiente_aprobacion'
     }
@@ -177,6 +187,129 @@ export class AdminSocioService {
     })
 
     return SocioService.getById(socioId)
+  }
+
+  /**
+   * Da de alta un socio desde administración / manager / admin sin cerrar la sesión actual.
+   * Si se proporciona email + password, crea la credencial en Firebase Auth usando una app secundaria.
+   */
+  static async crearSocio(data) {
+    const nombre = String(data?.nombre || '').trim().toUpperCase()
+    const apellido = String(data?.apellido || '').trim().toUpperCase()
+    const dni = String(data?.dni || '').trim()
+    const mail = String(data?.mail || '').trim()
+    const password = String(data?.password || '').trim()
+    const actividadId = String(data?.actividadId || '').trim().toUpperCase()
+    const codigo = String(data?.codigo || '').trim()
+    const estado = data?.estado || (codigo ? 'activo' : 'pendiente_aprobacion')
+
+    if (!nombre) throw new Error('El nombre del socio es obligatorio.')
+    if (!apellido) throw new Error('El apellido del socio es obligatorio.')
+    if (!dni) throw new Error('El DNI del socio es obligatorio.')
+    if (!actividadId) throw new Error('Debés seleccionar una actividad principal.')
+    if (estado === 'activo' && !codigo) {
+      throw new Error('Para dar de alta un socio en estado activo debés asignar un número de socio.')
+    }
+    if (password && !mail) {
+      throw new Error('Para crear la cuenta de acceso con contraseña debés indicar un email.')
+    }
+    if (password && password.length < 6) {
+      throw new Error('La contraseña debe tener al menos 6 caracteres.')
+    }
+
+    if (codigo) {
+      const available = await this.isCodigoAvailable(codigo)
+      if (!available) {
+        throw new Error(`El número/código "${codigo}" ya está asignado a otro socio.`)
+      }
+    }
+
+    let uid = ''
+    if (mail && password) {
+      const tempAppName = `socio-creator-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+      const secondaryApp = initializeApp(firebaseConfig, tempAppName)
+      const secondaryAuth = getAuth(secondaryApp)
+      try {
+        const cred = await createUserWithEmailAndPassword(secondaryAuth, mail, password)
+        uid = cred.user.uid
+        try {
+          const origin = typeof window !== 'undefined' && window.location?.origin
+            ? window.location.origin
+            : 'https://carnet-club-los-pinos.web.app'
+          await sendEmailVerification(cred.user, {
+            url: `${origin}/dashboard`,
+            handleCodeInApp: true
+          })
+        } catch (e) {
+          console.warn('No se pudo enviar email de verificación al crear socio desde admin', e)
+        }
+        await signOut(secondaryAuth)
+      } finally {
+        await deleteApp(secondaryApp)
+      }
+    }
+
+    const actividadMeta = getActividadMeta(actividadId)
+    const socio = new Socio({
+      nombre,
+      apellido,
+      dni,
+      nacimiento: data?.nacimiento || '',
+      mail,
+      mailVerificado: false,
+      telefono: String(data?.telefono || '').trim(),
+      actividadId,
+      permiteDeporte: actividadMeta ? actividadMeta.permiteDeporte : true,
+      cobraCuota: actividadMeta ? actividadMeta.cobraCuota : true,
+      codigo,
+      estado,
+      uid,
+      password: '',
+      rol: 'socio',
+      foto: '',
+      fotoAprobada: ''
+    })
+
+    const created = await SocioService.create(socio)
+
+    const numericCode = Number(codigo)
+    const isNumeric = /^\d+$/.test(codigo) && Number.isInteger(numericCode) && numericCode >= INITIAL_SOCIO_NUMBER
+    if (isNumeric) {
+      await runTransaction(db, async (tx) => {
+        const counterSnap = await tx.get(contadorSociosRef)
+        const currentNext = counterSnap.exists()
+          ? Number(counterSnap.data()?.siguienteNumero ?? INITIAL_SOCIO_NUMBER)
+          : INITIAL_SOCIO_NUMBER
+        const nextValue = Math.max(currentNext, numericCode + 1)
+        tx.set(
+          contadorSociosRef,
+          {
+            siguienteNumero: nextValue,
+            ultimoNumeroAsignado: numericCode,
+            updatedAt: serverTimestamp()
+          },
+          { merge: true }
+        )
+      })
+    }
+
+    if (mail) {
+      try {
+        await MailService.sendRegistroSocioEmail(created)
+      } catch (e) {
+        console.warn('No se pudo encolar el email de bienvenida', e)
+      }
+    }
+
+    return created
+  }
+
+  static async darDeBajaSocio(socioId, motivo = '') {
+    return SocioService.update(socioId, {
+      estado: 'baja',
+      motivoBaja: String(motivo || '').trim(),
+      fechaBaja: serverTimestamp()
+    })
   }
 
   static async eliminarSocio(socioId) {

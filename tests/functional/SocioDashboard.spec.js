@@ -12,8 +12,18 @@ const mockUploadBytes = vi.fn()
 const mockGetDownloadURL = vi.fn()
 
 vi.mock('vue-router', () => ({
+  RouterLink: { template: '<a><slot /></a>' },
+  useRoute: () => ({ query: {} }),
   useRouter: () => ({
     replace: (...args) => mockReplace(...args)
+  })
+}))
+
+vi.mock('@/stores/user/useUserAccess', () => ({
+  useUserAccess: () => ({
+    can: () => false,
+    loadUserAccess: vi.fn().mockResolvedValue({ roles: ['socio'], activo: true }),
+    clearUserAccess: vi.fn()
   })
 }))
 

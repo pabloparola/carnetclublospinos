@@ -5,7 +5,9 @@ import {
 } from 'firebase/auth'
 import { Socio } from '../models/Socio'
 import { SocioService } from './SocioService'
+import { getActividadMeta } from '../constants/actividades'
 import { MailService } from '@/services/mail/MailService'
+import { UserAccessService } from '@/services/auth/UserAccessService'
 import { collection, getDocs, query, where } from 'firebase/firestore'
 import { db } from '@/firebase'
 
@@ -78,6 +80,9 @@ export class RegistroSocioService {
     // 3) Crear documento de socio en Firestore
     //    IMPORTANTE: no asignar `codigo` aquí. Según la política del proyecto,
     //    el código de socio lo establece un usuario administrativo al aprobarlo.
+    const cleanActividad = String(actividadId || '').trim().toUpperCase()
+    const actividadMeta = getActividadMeta(cleanActividad)
+
     const socio = new Socio({
       nombre,
       apellido,
@@ -86,7 +91,9 @@ export class RegistroSocioService {
       mail,
       mailVerificado: user.emailVerified ?? false,
       telefono,
-      actividadId,
+      actividadId: cleanActividad,
+      permiteDeporte: actividadMeta ? actividadMeta.permiteDeporte : true,
+      cobraCuota: actividadMeta ? actividadMeta.cobraCuota : true,
       // Estado inicial sugerido: pendiente de aprobación administrativa
       estado: 'pendiente_aprobacion',
       uid: user.uid,
@@ -98,6 +105,18 @@ export class RegistroSocioService {
     })
 
     const created = await SocioService.create(socio)
+
+    // 3b) Crear perfil base de acceso (`usuarios/{uid}`) con rol 'socio'
+    try {
+      await UserAccessService.ensureSocioProfile({
+        uid: user.uid,
+        mail,
+        nombre: `${created.nombre} ${created.apellido}`.trim(),
+        socioId: created.id
+      })
+    } catch (e) {
+      console.warn('No se pudo crear el perfil base en usuarios/{uid}', e)
+    }
 
     // 4) Encolar correo de bienvenida desde template editable en Firestore
     try {

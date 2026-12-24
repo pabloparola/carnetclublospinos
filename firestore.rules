@@ -2,39 +2,110 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userProfile() {
+      return get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data;
+    }
+
+    function hasProfile() {
+      return isSignedIn() && exists(/databases/$(database)/documents/usuarios/$(request.auth.uid));
+    }
+
+    function isActiveUser() {
+      return hasProfile() && userProfile().activo != false;
+    }
+
+    function hasRole(role) {
+      return isActiveUser() && role in userProfile().roles;
+    }
+
+    function hasAnyRole(roles) {
+      return isActiveUser() && userProfile().roles.hasAny(roles);
+    }
+
+    function isAdmin() {
+      return hasRole('admin');
+    }
+
+    function isAdminOrStaff() {
+      return hasAnyRole(['admin', 'administrativo']);
+    }
+
+    // Perfiles de acceso y roles RBAC (keyed por uid)
+    match /usuarios/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if isSignedIn()
+        && request.auth.uid == uid
+        && request.resource.data.roles == ['socio']
+        && request.resource.data.activo == true;
+      allow update, delete: if isAdmin();
+    }
+
+    // Padrón de socios
     match /socios/{socioId} {
-      allow read, write: if request.auth != null;
+      allow read: if isSignedIn() && (
+        resource.data.uid == request.auth.uid
+        || hasAnyRole(['admin', 'administrativo', 'cajero', 'manager', 'portero'])
+      );
+      // Alta inicial desde /registro (auto-registro) o alta directa por admin/administrativo/manager
+      allow create: if hasAnyRole(['admin', 'administrativo', 'manager'])
+        || (
+          isSignedIn()
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.estado == 'pendiente_aprobacion'
+          && request.resource.data.codigo == ''
+          && request.resource.data.fotoAprobada == ''
+        );
+      allow update: if isAdminOrStaff()
+        || (hasRole('manager') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['categoria', 'categoriasHabilitadas', 'actividadId']))
+        || (
+          isSignedIn()
+          && resource.data.uid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['foto', 'mailVerificado'])
+        );
+      // Borrado físico exclusivo de admin (administrativo usa baja lógica estado='baja')
+      allow delete: if isAdmin();
+    }
+
+    // Numerador de socios
+    match /contadores/{contadorId} {
+      allow read, write: if hasAnyRole(['admin', 'administrativo', 'manager']);
     }
 
     match /actividades/{actividadId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isAdmin();
     }
 
     match /tarifas/{tarifaId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isAdmin();
     }
 
     match /cuotas/{cuotaId} {
-      allow read, write: if request.auth != null;
+      allow read: if isSignedIn() && (
+        resource.data.uid == request.auth.uid
+        || hasAnyRole(['admin', 'administrativo', 'cajero', 'portero'])
+      );
+      allow write: if hasAnyRole(['admin', 'cajero']);
     }
 
     match /asistencias/{asistenciaId} {
-      allow read, write: if request.auth != null;
+      allow read: if hasAnyRole(['admin', 'administrativo', 'manager']);
+      allow write: if hasAnyRole(['admin', 'manager']);
     }
 
     match /mail/{mailId} {
-      allow create, read: if request.auth != null;
+      allow create: if isSignedIn();
+      allow read: if isAdminOrStaff();
     }
 
     match /mail_templates/{templateId} {
       allow read: if true;
-      allow write: if request.auth != null;
-    }
-
-    match /contadores/{contadorId} {
-      allow read, write: if request.auth != null;
+      allow write: if isAdminOrStaff();
     }
   }
 }

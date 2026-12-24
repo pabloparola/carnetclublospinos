@@ -35,3 +35,17 @@
   - `vitest.config.js`, `package.json`, `package-lock.json` y `tests/`: configuración de Vitest + `@vue/test-utils` + `jsdom` y suite de 6 archivos / 19 tests unitarios y funcionales (`Socio`, `useTheme`, `MailTemplateService`, `RegistroSocio`, `RouterAuthGuard`, `SocioDashboard`).
   - `openspec/changes/archive/` y `openspec/specs/`: archivado de artefactos SDD `dashboard-tema-claro-oscuro` y `regla-foto-aprobada-carnet`.
 - **Estado de verificación:** `PASS` (`npm test` 6/6 archivos, 19/19 tests en verde; `npm run build` exitoso; Hosting y Storage rules desplegados en `carnet-club-los-pinos`).
+
+
+## RBAC multi-rol (6 roles), gestión de usuarios, alta de socios por staff y actividad Colaborador
+
+- **Resumen de contexto:** Implementación de 6 roles multi-rol (`socio`, `portero`, `manager` por deporte, `cajero`, `administrativo` con baja lógica, `admin`) persistidos en `usuarios/{uid}`, pantalla `/admin/usuarios`, alta de socios desde `/admin/socios` (con instancia Auth secundaria sin cerrar sesión) habilitada para `admin`/`administrativo`/`manager`, nueva actividad principal `COLABORADOR` (sin deporte, exenta de cuota), endurecimiento de `firestore.rules` y ampliación de la suite Vitest a 30 tests.
+- **Cambios principales:**
+  - `src/services/auth/permissions.js`, `src/services/auth/UserAccessService.js`, `src/stores/user/useUserAccess.js` y `src/router/index.js`: modelo RBAC multi-rol (`socio`, `portero`, `manager` por deporte, `cajero`, `administrativo`, `admin`) persistido en `usuarios/{uid}` con resolución de permisos y guardas de navegación.
+  - `src/modules/admin/views/AdminUsuarios.vue`: nueva pantalla `/admin/usuarios` para administración de roles y deportes asignados por usuario.
+  - `src/firebase.js`, `src/modules/admin/services/AdminSocioService.js`, `src/modules/admin/views/AdminSocios.vue` y `src/modules/carnet/services/RegistroSocioService.js`: alta de socios desde `/admin/socios` mediante instancia Auth secundaria sin cerrar la sesión del operador (habilitada para `admin`, `administrativo` y `manager`) y soporte de baja lógica para `administrativo`.
+  - `src/modules/carnet/constants/actividades.js`, `src/modules/carnet/views/RegistroSocio.vue`, `src/modules/carnet/views/SocioDashboard.vue` y `scripts/seed.js`: incorporación de la actividad principal `COLABORADOR` (sin deporte y exenta de cuota).
+  - `firestore.rules`: endurecimiento de reglas de seguridad acorde al esquema multi-rol y colección `usuarios/{uid}`.
+  - `tests/unit/permissions.spec.js`, `tests/unit/actividades.spec.js`, `tests/functional/RouterAuthGuard.spec.js` y `tests/functional/SocioDashboard.spec.js`: ampliación de la suite Vitest a 8 archivos / 30 tests.
+  - `openspec/changes/archive/2026-12-23-roles-y-control-acceso/` y `openspec/specs/roles-y-control-acceso/`: documentación y archivado SDD del cambio de roles y control de acceso.
+- **Estado de verificación:** `PASS` (`npm test` 8/8 archivos, 30/30 tests en verde; `npm run build` exitoso; `firestore.rules` y Hosting desplegados en `carnet-club-los-pinos`).

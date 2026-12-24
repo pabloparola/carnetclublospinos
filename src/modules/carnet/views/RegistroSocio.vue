@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { Moon, Sun } from 'lucide-vue-next'
 import { RegistroSocioService } from '../services/RegistroSocioService'
+import { ACTIVIDADES_PRINCIPALES, esColaborador } from '../constants/actividades'
 import { useTheme } from '@/composables/useTheme'
 
 const { isDark, toggleTheme } = useTheme()
@@ -185,11 +186,17 @@ async function onSubmit() {
                 class="registro-input"
               >
                 <option disabled value="">Seleccioná una opción</option>
-                <option value="RUGBY">Rugby</option>
-                <option value="HOCKEY">Hockey</option>
-                <option value="ACTIVO">Socio Activo</option>
-                <option value="ADHERENTE">Socio Adherente</option>
+                <option
+                  v-for="act in ACTIVIDADES_PRINCIPALES"
+                  :key="act.codigo"
+                  :value="act.codigo"
+                >
+                  {{ act.nombre }}
+                </option>
               </select>
+              <p v-if="esColaborador(form.actividadId)" class="registro-hint">
+                Actividad Colaborador: no habilita actividades deportivas y está exento de cuota.
+              </p>
             </div>
 
             <div class="registro-field">
@@ -396,6 +403,13 @@ async function onSubmit() {
   outline: none;
   border-color: var(--primary);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 60%, transparent);
+}
+
+.registro-hint {
+  margin: 0.25rem 0 0;
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
 }
 
 .registro-message {

@@ -6,6 +6,8 @@ const mockAuth = vi.hoisted(() => ({
   authStateReady: vi.fn().mockResolvedValue()
 }))
 
+const mockLoadUserAccess = vi.hoisted(() => vi.fn())
+
 vi.mock('@/firebase', () => ({
   auth: mockAuth,
   db: {},
@@ -16,7 +18,8 @@ vi.mock('firebase/auth', () => ({
   onAuthStateChanged: vi.fn(),
   createUserWithEmailAndPassword: vi.fn(),
   sendEmailVerification: vi.fn(),
-  signInWithEmailAndPassword: vi.fn()
+  signInWithEmailAndPassword: vi.fn(),
+  signOut: vi.fn()
 }))
 
 vi.mock('firebase/firestore', () => ({
@@ -34,13 +37,29 @@ vi.mock('firebase/firestore', () => ({
   serverTimestamp: vi.fn()
 }))
 
-import { routes, getAuthenticatedUser } from '@/router/index.js'
+vi.mock('@/stores/user/useUserAccess', () => ({
+  loadUserAccess: (...args) => mockLoadUserAccess(...args),
+  clearUserAccess: vi.fn(),
+  useUserAccess: () => ({
+    can: () => false,
+    loadUserAccess: mockLoadUserAccess,
+    clearUserAccess: vi.fn()
+  })
+}))
 
-describe('Router Auth Guard (funcional)', () => {
+import { routes, authGuard } from '@/router/index.js'
+
+describe('Router Auth & RBAC Guard (funcional)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockAuth.currentUser = null
     mockAuth.authStateReady.mockResolvedValue()
+    mockLoadUserAccess.mockResolvedValue({
+      uid: 'uid-valido',
+      roles: ['socio'],
+      deportesAsignados: [],
+      activo: true
+    })
   })
 
   function buildTestRouter() {
@@ -48,37 +67,85 @@ describe('Router Auth Guard (funcional)', () => {
       history: createMemoryHistory(),
       routes
     })
-    testRouter.beforeEach(async (to) => {
-      if (!to.meta?.requiresAuth) return true
-      const user = await getAuthenticatedUser()
-      if (!user) {
-        return {
-          name: 'ingreso-socio',
-          query: { redirect: to.fullPath }
-        }
-      }
-      return true
-    })
+    testRouter.beforeEach(authGuard)
     return testRouter
   }
 
-  it('bloquea el acceso a /dashboard cuando no hay sesión válida y redirige a /ingreso', async () => {
+  it('bloquea /dashboard sin sesión válida y redirige a /ingreso', async () => {
     const testRouter = buildTestRouter()
     await testRouter.push('/dashboard')
     await testRouter.isReady()
 
     expect(testRouter.currentRoute.value.name).toBe('ingreso-socio')
-    expect(testRouter.currentRoute.value.path).toBe('/ingreso')
     expect(testRouter.currentRoute.value.query.redirect).toBe('/dashboard')
   })
 
-  it('permite acceder a /dashboard cuando el dispositivo tiene una sesión válida', async () => {
+  it('permite /dashboard con sesión válida', async () => {
     mockAuth.currentUser = { uid: 'uid-valido', email: 'socio@ejemplo.com' }
     const testRouter = buildTestRouter()
     await testRouter.push('/dashboard')
     await testRouter.isReady()
 
     expect(testRouter.currentRoute.value.name).toBe('socio-dashboard')
-    expect(testRouter.currentRoute.value.path).toBe('/dashboard')
+  })
+
+  it('bloquea /admin/socios para rol socio y redirige a /dashboard?denied=1', async () => {
+    mockAuth.currentUser = { uid: 'uid-socio' }
+    mockLoadUserAccess.mockResolvedValue({ uid: 'uid-socio', roles: ['socio'], activo: true })
+
+    const testRouter = buildTestRouter()
+    await testRouter.push('/admin/socios')
+    await testRouter.isReady()
+
+    expect(testRouter.currentRoute.value.name).toBe('socio-dashboard')
+    expect(testRouter.currentRoute.value.query.denied).toBe('1')
+  })
+
+  it('permite /admin/socios a administrativo pero le bloquea /admin/usuarios', async () => {
+    mockAuth.currentUser = { uid: 'uid-staff' }
+    mockLoadUserAccess.mockResolvedValue({ uid: 'uid-staff', roles: ['administrativo'], activo: true })
+
+    const testRouter = buildTestRouter()
+    await testRouter.push('/admin/socios')
+    await testRouter.isReady()
+    expect(testRouter.currentRoute.value.name).toBe('admin-socios')
+
+    await testRouter.push('/admin/usuarios')
+    expect(testRouter.currentRoute.value.name).toBe('socio-dashboard')
+    expect(testRouter.currentRoute.value.query.denied).toBe('1')
+  })
+
+  it('permite /admin/socios a manager (para dar de alta socios) pero le bloquea /admin/templates-mail y /admin/usuarios', async () => {
+    mockAuth.currentUser = { uid: 'uid-mgr' }
+    mockLoadUserAccess.mockResolvedValue({
+      uid: 'uid-mgr',
+      roles: ['manager'],
+      deportesAsignados: ['RUGBY'],
+      activo: true
+    })
+
+    const testRouter = buildTestRouter()
+    await testRouter.push('/admin/socios')
+    await testRouter.isReady()
+    expect(testRouter.currentRoute.value.name).toBe('admin-socios')
+
+    await testRouter.push('/admin/templates-mail')
+    expect(testRouter.currentRoute.value.name).toBe('socio-dashboard')
+    expect(testRouter.currentRoute.value.query.denied).toBe('1')
+
+    await testRouter.push('/admin/usuarios')
+    expect(testRouter.currentRoute.value.name).toBe('socio-dashboard')
+    expect(testRouter.currentRoute.value.query.denied).toBe('1')
+  })
+
+  it('permite /admin/usuarios a rol admin', async () => {
+    mockAuth.currentUser = { uid: 'uid-admin' }
+    mockLoadUserAccess.mockResolvedValue({ uid: 'uid-admin', roles: ['socio', 'admin'], activo: true })
+
+    const testRouter = buildTestRouter()
+    await testRouter.push('/admin/usuarios')
+    await testRouter.isReady()
+
+    expect(testRouter.currentRoute.value.name).toBe('admin-usuarios')
   })
 })

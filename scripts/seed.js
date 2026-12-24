@@ -44,7 +44,20 @@ const actividadesBase = [
     tipo: 'Adherente',
     estado: 'activa',
     requiereAdicional: false,
-    deportePrincipal: ''
+    deportePrincipal: '',
+    permiteDeporte: false,
+    cobraCuota: true
+  },
+  {
+    codigo: 'COLABORADOR',
+    nombre: 'Colaborador',
+    descripcion: 'Colaboradores del club (no habilitados para actividades deportivas, exentos de cuota)',
+    tipo: 'Colaborador',
+    estado: 'activa',
+    requiereAdicional: false,
+    deportePrincipal: '',
+    permiteDeporte: false,
+    cobraCuota: false
   }
 ]
 
