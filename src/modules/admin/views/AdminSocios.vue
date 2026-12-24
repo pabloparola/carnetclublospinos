@@ -507,6 +507,12 @@ onMounted(() => {
                   <p class="text-xs text-slate-500">
                     DNI {{ socio.dni || '—' }} • {{ socio.mail }}
                   </p>
+                  <span
+                    class="mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                    :class="socio.mailVerificado ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'"
+                  >
+                    {{ socio.mailVerificado ? 'Mail verificado' : 'Mail sin verificar' }}
+                  </span>
                 </div>
                 <span
                   class="rounded-full px-2.5 py-0.5 text-xs font-semibold"

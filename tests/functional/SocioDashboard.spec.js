@@ -4,6 +4,7 @@ import { setTheme } from '@/composables/useTheme'
 
 const mockOnAuthStateChanged = vi.fn()
 const mockSignOut = vi.fn().mockResolvedValue()
+const mockSendEmailVerification = vi.fn().mockResolvedValue()
 const mockFindByUid = vi.fn()
 const mockUpdate = vi.fn()
 const mockReplace = vi.fn()
@@ -29,6 +30,7 @@ vi.mock('@/stores/user/useUserAccess', () => ({
 
 vi.mock('firebase/auth', () => ({
   onAuthStateChanged: (...args) => mockOnAuthStateChanged(...args),
+  sendEmailVerification: (...args) => mockSendEmailVerification(...args),
   signOut: (...args) => mockSignOut(...args)
 }))
 
@@ -239,5 +241,71 @@ describe('SocioDashboard.vue (funcional)', () => {
 
     expect(mockSignOut).toHaveBeenCalledTimes(1)
     expect(mockReplace).toHaveBeenCalledWith({ name: 'ingreso-socio' })
+  })
+
+  it('sincroniza mailVerificado=true en Firestore cuando Auth ya está verificado', async () => {
+    mockFindByUid.mockResolvedValue({
+      id: 'soc-6',
+      nombre: 'ANA',
+      apellido: 'LOPEZ',
+      dni: '40111222',
+      codigo: '1001',
+      estado: 'activo',
+      mailVerificado: false,
+      foto: '',
+      fotoAprobada: ''
+    })
+    mockUpdate.mockResolvedValue({
+      id: 'soc-6',
+      nombre: 'ANA',
+      apellido: 'LOPEZ',
+      dni: '40111222',
+      codigo: '1001',
+      estado: 'activo',
+      mailVerificado: true,
+      foto: '',
+      fotoAprobada: ''
+    })
+    mockOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      cb({ uid: 'uid-ana', emailVerified: true, reload: vi.fn().mockResolvedValue() })
+    })
+
+    const wrapper = mountDashboard()
+    await flushPromises()
+
+    expect(mockUpdate).toHaveBeenCalledWith('soc-6', { mailVerificado: true })
+    expect(wrapper.find('.dashboard-verify-banner').exists()).toBe(false)
+  })
+
+  it('muestra banner de verificación con botón reenviar y motivos de rechazo si existen', async () => {
+    mockFindByUid.mockResolvedValue({
+      id: 'soc-7',
+      nombre: 'LUIS',
+      apellido: 'DIAZ',
+      dni: '41222333',
+      codigo: '',
+      estado: 'rechazado',
+      motivoRechazo: 'DNI ilegible',
+      motivoRechazoFoto: 'Foto borrosa',
+      mailVerificado: false,
+      foto: '',
+      fotoAprobada: ''
+    })
+    mockOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      cb({ uid: 'uid-luis', emailVerified: false })
+    })
+
+    const wrapper = mountDashboard()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Tu correo electrónico aún no está verificado.')
+    expect(wrapper.text()).toContain('DNI ilegible')
+    expect(wrapper.text()).toContain('Foto rechazada: Foto borrosa')
+
+    await wrapper.find('.dashboard-verify-btn').trigger('click')
+    await flushPromises()
+
+    expect(mockSendEmailVerification).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('Te reenviamos el correo de verificación')
   })
 })

@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { auth } from '@/firebase'
-import { signInWithEmailAndPassword } from 'firebase/auth'
+import { sendPasswordResetEmail, signInWithEmailAndPassword } from 'firebase/auth'
 
 const route = useRoute()
 const router = useRouter()
@@ -13,10 +13,13 @@ const form = ref({
 })
 
 const loading = ref(false)
+const sendingReset = ref(false)
 const errorMessage = ref('')
+const resetMessage = ref('')
 
 async function onSubmit() {
   errorMessage.value = ''
+  resetMessage.value = ''
 
   if (!form.value.mail || !form.value.password) {
     errorMessage.value = 'Ingresá tu email y contraseña.'
@@ -43,6 +46,32 @@ async function onSubmit() {
     }
   } finally {
     loading.value = false
+  }
+}
+
+async function onResetPassword() {
+  errorMessage.value = ''
+  resetMessage.value = ''
+  const mail = form.value.mail.trim()
+  if (!mail) {
+    errorMessage.value = 'Ingresá tu email arriba para enviarte el enlace de recuperación.'
+    return
+  }
+  try {
+    sendingReset.value = true
+    await sendPasswordResetEmail(auth, mail)
+    resetMessage.value = `Te enviamos un enlace para restablecer tu contraseña a ${mail}. Revisá tu casilla (y spam).`
+  } catch (err) {
+    console.error(err)
+    if (err.code === 'auth/invalid-email') {
+      errorMessage.value = 'El formato del email no es válido.'
+    } else if (err.code === 'auth/user-not-found') {
+      errorMessage.value = 'No encontramos un usuario con ese email.'
+    } else {
+      errorMessage.value = 'No se pudo enviar el correo de recuperación. Intentá nuevamente.'
+    }
+  } finally {
+    sendingReset.value = false
   }
 }
 </script>
@@ -95,9 +124,21 @@ async function onSubmit() {
           <p v-if="errorMessage" class="ingreso-message ingreso-error">
             {{ errorMessage }}
           </p>
+          <p v-if="resetMessage" class="ingreso-message ingreso-success">
+            {{ resetMessage }}
+          </p>
 
           <button type="submit" class="ingreso-submit" :disabled="loading">
             {{ loading ? 'Ingresando...' : 'Ingresar' }}
+          </button>
+
+          <button
+            type="button"
+            class="ingreso-reset-btn"
+            :disabled="sendingReset"
+            @click="onResetPassword"
+          >
+            {{ sendingReset ? 'Enviando enlace...' : '¿Olvidaste tu contraseña?' }}
           </button>
 
           <router-link to="/registro" class="ingreso-back">
@@ -237,6 +278,28 @@ async function onSubmit() {
 
 .ingreso-error {
   color: var(--destructive);
+}
+
+.ingreso-success {
+  color: var(--primary);
+}
+
+.ingreso-reset-btn {
+  width: 100%;
+  background: none;
+  border: none;
+  padding: 0.25rem;
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--primary);
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.ingreso-reset-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .ingreso-submit {

@@ -3,7 +3,7 @@ import { computed, ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import QrcodeVue from 'qrcode.vue'
 import { LogOut, Moon, ShieldCheck, Sun } from 'lucide-vue-next'
-import { onAuthStateChanged, signOut } from 'firebase/auth'
+import { onAuthStateChanged, sendEmailVerification, signOut } from 'firebase/auth'
 import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage'
 import { auth, storage } from '@/firebase'
 import { SocioService } from '../services/SocioService'
@@ -23,12 +23,17 @@ const loading = ref(true)
 const errorMessage = ref('')
 const uploadingPhoto = ref(false)
 const uploadMessage = ref('')
+const resendingEmail = ref(false)
+const verificationMessage = ref('')
 const showPhotoActions = ref(false)
 const showCamera = ref(false)
 const cameraError = ref('')
 const videoEl = ref(null)
 let mediaStream = null
 
+const isEmailVerified = computed(() =>
+  Boolean(user.value?.emailVerified || socio.value?.mailVerificado)
+)
 const hasApprovedPhoto = computed(() => Boolean(socio.value?.fotoAprobada))
 const hasPendingPhoto = computed(() =>
   Boolean(socio.value?.foto && socio.value.foto !== socio.value.fotoAprobada)
@@ -36,6 +41,28 @@ const hasPendingPhoto = computed(() =>
 
 function buildPhotoPath(uid) {
   return `socios/${uid}/foto-${Date.now()}.jpg`
+}
+
+async function onResendVerification() {
+  if (!user.value) return
+  verificationMessage.value = ''
+  resendingEmail.value = true
+  try {
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'https://carnet-club-los-pinos.web.app'
+    await sendEmailVerification(user.value, {
+      url: `${origin}/dashboard`,
+      handleCodeInApp: true
+    })
+    verificationMessage.value = 'Te reenviamos el correo de verificación. Revisá tu casilla y spam.'
+  } catch (err) {
+    console.error(err)
+    verificationMessage.value = 'No se pudo reenviar el correo. Esperá unos minutos e intentá de nuevo.'
+  } finally {
+    resendingEmail.value = false
+  }
 }
 
 async function onLogout() {
@@ -69,12 +96,27 @@ onMounted(() => {
         return
       }
 
+      if (typeof currentUser.reload === 'function') {
+        try {
+          await currentUser.reload()
+        } catch (reloadErr) {
+          console.warn('No se pudo refrescar el estado de Auth', reloadErr)
+        }
+      }
+
       user.value = currentUser
       await loadUserAccess(currentUser)
-      const socioDoc = await SocioService.findByUid(currentUser.uid)
+      let socioDoc = await SocioService.findByUid(currentUser.uid)
       if (!socioDoc) {
         errorMessage.value = 'No se encontró un registro de socio asociado a este usuario.'
       } else {
+        if (currentUser.emailVerified && !socioDoc.mailVerificado && socioDoc.id) {
+          try {
+            socioDoc = await SocioService.update(socioDoc.id, { mailVerificado: true })
+          } catch (syncErr) {
+            console.warn('No se pudo sincronizar mailVerificado en Firestore', syncErr)
+          }
+        }
         socio.value = socioDoc
         errorMessage.value = ''
       }
@@ -231,6 +273,26 @@ onBeforeUnmount(() => {
         <p v-if="accessDenied" class="dashboard-denied">
           No tenés permisos para acceder a esa sección administrativa.
         </p>
+        <div v-if="user && !isEmailVerified" class="dashboard-verify-banner">
+          <p class="dashboard-verify-text">
+            Tu correo electrónico aún no está verificado.
+          </p>
+          <button
+            type="button"
+            class="dashboard-verify-btn"
+            :disabled="resendingEmail"
+            @click="onResendVerification"
+          >
+            {{ resendingEmail ? 'Enviando...' : 'Reenviar verificación' }}
+          </button>
+          <p v-if="verificationMessage" class="dashboard-verify-msg">
+            {{ verificationMessage }}
+          </p>
+        </div>
+        <div v-if="socio?.estado === 'rechazado'" class="dashboard-rejected-banner">
+          <strong>Solicitud rechazada:</strong>
+          {{ socio.motivoRechazo || 'Comunicate con la administración del club para regularizar tus datos.' }}
+        </div>
         <p class="dashboard-label">Mi Carnet Digital</p>
         <h2 class="dashboard-title">Socio Club Los Pinos</h2>
         <p class="dashboard-desc">
@@ -296,6 +358,9 @@ onBeforeUnmount(() => {
                 </div>
                 <p v-if="hasPendingPhoto && hasApprovedPhoto" class="carnet-photo-pending">
                   Nueva foto pendiente de aprobación
+                </p>
+                <p v-if="socio?.motivoRechazoFoto && !hasPendingPhoto" class="carnet-photo-rejected">
+                  Foto rechazada: {{ socio.motivoRechazoFoto }}
                 </p>
                 <template v-if="!hasApprovedPhoto || showPhotoActions">
                   <label class="carnet-photo-button">
@@ -687,6 +752,14 @@ onBeforeUnmount(() => {
   color: oklch(0.58 0.18 60);
 }
 
+.carnet-photo-rejected {
+  margin: 0;
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--destructive);
+}
+
 .carnet-photo-hint {
   margin: 0;
   margin-top: 0.2rem;
@@ -803,6 +876,63 @@ onBeforeUnmount(() => {
   padding: 0.5rem 0.85rem;
   border-radius: 0.5rem;
   border: 1px solid var(--destructive);
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 0.8rem;
+  color: var(--destructive);
+}
+
+.dashboard-verify-banner {
+  margin: 0 auto 0.75rem;
+  max-width: 30rem;
+  padding: 0.65rem 0.9rem;
+  border-radius: 0.6rem;
+  border: 1px solid oklch(0.68 0.16 65);
+  background-color: var(--card);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.dashboard-verify-text {
+  margin: 0;
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: oklch(0.58 0.18 60);
+}
+
+.dashboard-verify-btn {
+  padding: 0.35rem 0.85rem;
+  border-radius: 999px;
+  border: 1px solid var(--primary);
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dashboard-verify-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.dashboard-verify-msg {
+  margin: 0;
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+.dashboard-rejected-banner {
+  margin: 0 auto 0.75rem;
+  max-width: 30rem;
+  padding: 0.65rem 0.9rem;
+  border-radius: 0.6rem;
+  border: 1px solid var(--destructive);
+  background-color: var(--card);
   font-family: 'Inter', system-ui, sans-serif;
   font-size: 0.8rem;
   color: var(--destructive);

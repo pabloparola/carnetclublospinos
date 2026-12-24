@@ -1,10 +1,12 @@
 import { auth } from '@/firebase'
 import {
   createUserWithEmailAndPassword,
+  deleteUser,
   sendEmailVerification
 } from 'firebase/auth'
 import { Socio } from '../models/Socio'
 import { SocioService } from './SocioService'
+import { DniRegistryService, normalizeDni } from './DniRegistryService'
 import { getActividadMeta } from '../constants/actividades'
 import { MailService } from '@/services/mail/MailService'
 import { UserAccessService } from '@/services/auth/UserAccessService'
@@ -56,8 +58,15 @@ export class RegistroSocioService {
     foto = '',
     ...rest
   }) {
-    if (!dni || !mail || !password || !nombre) {
+    const cleanDni = normalizeDni(dni)
+    if (!cleanDni || !mail || !password || !nombre) {
       throw new Error('Faltan datos obligatorios para registrar al socio')
+    }
+
+    // 0) Verificar unicidad de DNI antes de crear credencial en Auth
+    const dniTaken = await DniRegistryService.exists(cleanDni)
+    if (dniTaken) {
+      throw new Error('Ya existe un socio registrado con ese DNI. Si ya tenés cuenta, ingresá con tu email.')
     }
 
     // 1) Crear usuario en Firebase Auth
@@ -66,27 +75,23 @@ export class RegistroSocioService {
 
     // 2) Enviar verificación de email (mailVerificado será false hasta que el usuario confirme)
     try {
-      const origin = window.location?.origin ?? 'https://carnetclublospinos.web.app'
+      const origin = window.location?.origin ?? 'https://carnet-club-los-pinos.web.app'
       await sendEmailVerification(user, {
         url: `${origin}/dashboard`,
         handleCodeInApp: true
       })
     } catch (e) {
-      // No bloqueamos el registro si falla el envío del email,
-      // pero se podría loguear para diagnóstico.
       console.warn('No se pudo enviar el email de verificación', e)
     }
 
-    // 3) Crear documento de socio en Firestore
-    //    IMPORTANTE: no asignar `codigo` aquí. Según la política del proyecto,
-    //    el código de socio lo establece un usuario administrativo al aprobarlo.
+    // 3) Crear documento de socio en Firestore con rollback en Auth si falla
     const cleanActividad = String(actividadId || '').trim().toUpperCase()
     const actividadMeta = getActividadMeta(cleanActividad)
 
     const socio = new Socio({
       nombre,
       apellido,
-      dni,
+      dni: cleanDni,
       nacimiento,
       mail,
       mailVerificado: user.emailVerified ?? false,
@@ -104,7 +109,24 @@ export class RegistroSocioService {
       ...rest
     })
 
-    const created = await SocioService.create(socio)
+    let created
+    try {
+      created = await SocioService.create(socio)
+    } catch (firestoreErr) {
+      try {
+        await deleteUser(user)
+      } catch (rollbackErr) {
+        console.warn('No se pudo revertir la cuenta en Firebase Auth tras error de Firestore', rollbackErr)
+      }
+      throw firestoreErr
+    }
+
+    // 3a) Reservar índice único de DNI
+    try {
+      await DniRegistryService.reserve(cleanDni, { socioId: created.id, uid: user.uid })
+    } catch (e) {
+      console.warn('No se pudo reservar el índice de DNI', e)
+    }
 
     // 3b) Crear perfil base de acceso (`usuarios/{uid}`) con rol 'socio'
     try {

@@ -49,3 +49,17 @@
   - `tests/unit/permissions.spec.js`, `tests/unit/actividades.spec.js`, `tests/functional/RouterAuthGuard.spec.js` y `tests/functional/SocioDashboard.spec.js`: ampliación de la suite Vitest a 8 archivos / 30 tests.
   - `openspec/changes/archive/2026-12-23-roles-y-control-acceso/` y `openspec/specs/roles-y-control-acceso/`: documentación y archivado SDD del cambio de roles y control de acceso.
 - **Estado de verificación:** `PASS` (`npm test` 8/8 archivos, 30/30 tests en verde; `npm run build` exitoso; `firestore.rules` y Hosting desplegados en `carnet-club-los-pinos`).
+
+
+## Cierre circuito registro e ingreso: DNI único, rollback Auth, verificación de mail y recuperación de contraseña
+
+- **Resumen de contexto:** Implementación del índice `dnis/{dni}` (`DniRegistryService.js` + `firestore.rules` solo `get`), validación de DNI único en registro y administración, rollback `deleteUser` en `RegistroSocioService.js` ante fallos de Firestore, sincronización automática de `mailVerificado` + botón reenviar verificación + motivos de rechazo en `SocioDashboard.vue`, badge de verificación en `AdminSocios.vue`, flujo *"¿Olvidaste tu contraseña?"* en `IngresoSocio.vue`, ampliación de Vitest a 37 tests y archivo SDD `cierre-registro-ingreso`.
+- **Cambios principales:**
+  - `src/modules/carnet/services/DniRegistryService.js` y `firestore.rules`: creación del índice `dnis/{dni}` con regla de acceso solo `get` para validación segura de DNI.
+  - `src/modules/carnet/services/RegistroSocioService.js` y `src/modules/admin/services/AdminSocioService.js`: validación de DNI único en registro y administración, más rollback `deleteUser` en Firebase Auth ante fallos de escritura en Firestore.
+  - `src/modules/carnet/views/SocioDashboard.vue`: sincronización automática de `mailVerificado`, botón para reenviar verificación de correo y visualización de motivos de rechazo.
+  - `src/modules/admin/views/AdminSocios.vue`: badge de estado de verificación de correo en el panel administrativo.
+  - `src/modules/carnet/views/IngresoSocio.vue`: flujo *"¿Olvidaste tu contraseña?"* para recuperación de contraseña.
+  - `tests/unit/RegistroSocioService.spec.js`, `tests/functional/IngresoSocio.spec.js` y `tests/functional/SocioDashboard.spec.js`: ampliación de la suite Vitest a 10 archivos / 37 tests.
+  - `openspec/changes/archive/2026-12-23-cierre-registro-ingreso/` y `openspec/specs/cierre-registro-ingreso/`: documentación y archivado SDD del cambio `cierre-registro-ingreso`.
+- **Estado de verificación:** `PASS` (`npm test` 10/10 archivos, 37/37 tests en verde; `npm run build` exitoso; `firestore.rules` y Hosting desplegados en `carnet-club-los-pinos`).

@@ -75,6 +75,14 @@ service cloud.firestore {
       allow read, write: if hasAnyRole(['admin', 'administrativo', 'manager']);
     }
 
+    // Índice de unicidad de DNI (solo get puntual, nunca list público)
+    match /dnis/{dni} {
+      allow get: if true;
+      allow list: if isAdminOrStaff();
+      allow create: if isSignedIn() && !exists(/databases/$(database)/documents/dnis/$(dni));
+      allow update, delete: if isAdminOrStaff();
+    }
+
     match /actividades/{actividadId} {
       allow read: if true;
       allow write: if isAdmin();

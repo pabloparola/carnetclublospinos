@@ -13,6 +13,7 @@ import {
 } from 'firebase/firestore'
 import { Socio } from '@/modules/carnet/models/Socio'
 import { SocioService } from '@/modules/carnet/services/SocioService'
+import { DniRegistryService, normalizeDni } from '@/modules/carnet/services/DniRegistryService'
 import { getActividadMeta } from '@/modules/carnet/constants/actividades'
 import { MailService } from '@/services/mail/MailService'
 
@@ -143,13 +144,23 @@ export class AdminSocioService {
       }
     }
 
+    const existingSocio = await SocioService.getById(socioId)
+    const oldDni = normalizeDni(existingSocio?.dni)
+    const newDni = normalizeDni(data?.dni)
+    if (newDni && newDni !== oldDni) {
+      const taken = await DniRegistryService.exists(newDni)
+      if (taken) {
+        throw new Error(`El DNI "${newDni}" ya se encuentra registrado en otro socio.`)
+      }
+    }
+
     const actividadId = String(data?.actividadId || '').trim().toUpperCase()
     const actividadMeta = getActividadMeta(actividadId)
 
     const payload = {
       nombre,
       apellido: String(data?.apellido || '').trim().toUpperCase(),
-      dni: String(data?.dni || '').trim(),
+      dni: newDni,
       nacimiento: data?.nacimiento || '',
       mail: String(data?.mail || '').trim(),
       telefono: String(data?.telefono || '').trim(),
@@ -186,6 +197,11 @@ export class AdminSocioService {
       }
     })
 
+    if (newDni !== oldDni) {
+      if (oldDni) await DniRegistryService.release(oldDni)
+      if (newDni) await DniRegistryService.reserve(newDni, { socioId, uid: existingSocio?.uid || '' })
+    }
+
     return SocioService.getById(socioId)
   }
 
@@ -196,7 +212,7 @@ export class AdminSocioService {
   static async crearSocio(data) {
     const nombre = String(data?.nombre || '').trim().toUpperCase()
     const apellido = String(data?.apellido || '').trim().toUpperCase()
-    const dni = String(data?.dni || '').trim()
+    const dni = normalizeDni(data?.dni)
     const mail = String(data?.mail || '').trim()
     const password = String(data?.password || '').trim()
     const actividadId = String(data?.actividadId || '').trim().toUpperCase()
@@ -222,6 +238,11 @@ export class AdminSocioService {
       if (!available) {
         throw new Error(`El número/código "${codigo}" ya está asignado a otro socio.`)
       }
+    }
+
+    const dniTaken = await DniRegistryService.exists(dni)
+    if (dniTaken) {
+      throw new Error(`Ya existe un socio registrado con el DNI "${dni}".`)
     }
 
     let uid = ''
@@ -272,6 +293,12 @@ export class AdminSocioService {
 
     const created = await SocioService.create(socio)
 
+    try {
+      await DniRegistryService.reserve(dni, { socioId: created.id, uid })
+    } catch (e) {
+      console.warn('No se pudo reservar el índice de DNI al crear socio', e)
+    }
+
     const numericCode = Number(codigo)
     const isNumeric = /^\d+$/.test(codigo) && Number.isInteger(numericCode) && numericCode >= INITIAL_SOCIO_NUMBER
     if (isNumeric) {
@@ -313,6 +340,10 @@ export class AdminSocioService {
   }
 
   static async eliminarSocio(socioId) {
+    const existing = await SocioService.getById(socioId)
     await SocioService.delete(socioId)
+    if (existing?.dni) {
+      await DniRegistryService.release(existing.dni)
+    }
   }
 }
