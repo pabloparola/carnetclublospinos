@@ -63,3 +63,16 @@
   - `tests/unit/RegistroSocioService.spec.js`, `tests/functional/IngresoSocio.spec.js` y `tests/functional/SocioDashboard.spec.js`: ampliación de la suite Vitest a 10 archivos / 37 tests.
   - `openspec/changes/archive/2026-12-23-cierre-registro-ingreso/` y `openspec/specs/cierre-registro-ingreso/`: documentación y archivado SDD del cambio `cierre-registro-ingreso`.
 - **Estado de verificación:** `PASS` (`npm test` 10/10 archivos, 37/37 tests en verde; `npm run build` exitoso; `firestore.rules` y Hosting desplegados en `carnet-club-los-pinos`).
+
+
+## Módulo de Managers (/manager): categorización Rugby/Hockey, equipos manuales y toma de asistencia
+
+- **Resumen de contexto:** Implementación del motor puro `categorizacion.js` (Rugby Escuelita..M19/Plantel Superior/Veteranos y Hockey Décima..Cuarta con ventana local de hasta 15 días), servicios `ManagerDeporteService` y `AsistenciaService` (Enfoque A con ID determinístico y `writeBatch`), vista mobile-first `/manager` (`ManagerDashboard.vue`) con lista alfabética con `fotoAprobada` y reasignación manual de categorías excluyendo `COLABORADOR`, enlaces en `/dashboard` y `/admin/socios`, 44 tests Vitest en verde y archivo SDD `modulo-managers`.
+- **Cambios principales:**
+  - `src/modules/manager/utils/categorizacion.js`: motor puro de categorización deportiva (Rugby Escuelita..M19/Plantel Superior/Veteranos y Hockey Décima..Cuarta) y validación de ventana local de hasta 15 días.
+  - `src/modules/manager/services/ManagerDeporteService.js` y `src/modules/manager/services/AsistenciaService.js`: gestión de planteles/categorías manuales excluyendo `COLABORADOR` y registro de asistencia con Enfoque A (ID determinístico y `writeBatch`).
+  - `src/modules/manager/views/ManagerDashboard.vue`: vista mobile-first `/manager` con lista alfabética, visualización de `fotoAprobada`, toma de asistencia y reasignación manual de categorías.
+  - `src/router/index.js`, `src/modules/carnet/views/SocioDashboard.vue` y `src/modules/admin/views/AdminSocios.vue`: configuración de ruta `/manager` y enlaces de navegación desde `/dashboard` y `/admin/socios`.
+  - `tests/unit/categorizacion.spec.js`, `tests/functional/ManagerDashboard.spec.js` y `tests/functional/RouterAuthGuard.spec.js`: ampliación de la suite Vitest a 12 archivos / 44 tests.
+  - `openspec/changes/archive/2026-12-23-modulo-managers/` y `openspec/specs/modulo-managers/`: documentación y archivado SDD del cambio `modulo-managers`.
+- **Estado de verificación:** `PASS` (`npm test` 12/12 archivos, 44/44 tests en verde; `npm run build` exitoso; Hosting desplegado en `carnet-club-los-pinos`).

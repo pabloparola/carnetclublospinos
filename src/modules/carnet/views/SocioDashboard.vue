@@ -2,7 +2,7 @@
 import { computed, ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import QrcodeVue from 'qrcode.vue'
-import { LogOut, Moon, ShieldCheck, Sun } from 'lucide-vue-next'
+import { ClipboardCheck, LogOut, Moon, ShieldCheck, Sun } from 'lucide-vue-next'
 import { onAuthStateChanged, sendEmailVerification, signOut } from 'firebase/auth'
 import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage'
 import { auth, storage } from '@/firebase'
@@ -237,6 +237,15 @@ onBeforeUnmount(() => {
   <section class="dashboard-section">
     <div class="dashboard-container">
       <div class="dashboard-topbar">
+        <RouterLink
+          v-if="user && can(PERMISSIONS.ASISTENCIA_MANAGE)"
+          to="/manager"
+          class="dashboard-theme-btn"
+          style="text-decoration: none;"
+        >
+          <ClipboardCheck :size="16" />
+          <span>Managers</span>
+        </RouterLink>
         <RouterLink
           v-if="user && can(PERMISSIONS.SOCIOS_CREATE)"
           to="/admin/socios"

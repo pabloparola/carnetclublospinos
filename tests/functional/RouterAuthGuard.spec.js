@@ -34,7 +34,8 @@ vi.mock('firebase/firestore', () => ({
   deleteDoc: vi.fn(),
   setDoc: vi.fn(),
   runTransaction: vi.fn(),
-  serverTimestamp: vi.fn()
+  serverTimestamp: vi.fn(),
+  writeBatch: vi.fn()
 }))
 
 vi.mock('@/stores/user/useUserAccess', () => ({
@@ -101,7 +102,7 @@ describe('Router Auth & RBAC Guard (funcional)', () => {
     expect(testRouter.currentRoute.value.query.denied).toBe('1')
   })
 
-  it('permite /admin/socios a administrativo pero le bloquea /admin/usuarios', async () => {
+  it('permite /admin/socios a administrativo pero le bloquea /admin/usuarios y /manager', async () => {
     mockAuth.currentUser = { uid: 'uid-staff' }
     mockLoadUserAccess.mockResolvedValue({ uid: 'uid-staff', roles: ['administrativo'], activo: true })
 
@@ -111,6 +112,10 @@ describe('Router Auth & RBAC Guard (funcional)', () => {
     expect(testRouter.currentRoute.value.name).toBe('admin-socios')
 
     await testRouter.push('/admin/usuarios')
+    expect(testRouter.currentRoute.value.name).toBe('socio-dashboard')
+    expect(testRouter.currentRoute.value.query.denied).toBe('1')
+
+    await testRouter.push('/manager')
     expect(testRouter.currentRoute.value.name).toBe('socio-dashboard')
     expect(testRouter.currentRoute.value.query.denied).toBe('1')
   })
@@ -136,6 +141,9 @@ describe('Router Auth & RBAC Guard (funcional)', () => {
     await testRouter.push('/admin/usuarios')
     expect(testRouter.currentRoute.value.name).toBe('socio-dashboard')
     expect(testRouter.currentRoute.value.query.denied).toBe('1')
+
+    await testRouter.push('/manager')
+    expect(testRouter.currentRoute.value.name).toBe('manager-dashboard')
   })
 
   it('permite /admin/usuarios a rol admin', async () => {
