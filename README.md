@@ -1,135 +1,209 @@
-# Vue 3 + Vite
+# Sistema de Carnet Digital y Gestión Integral para Clubes Deportivos
 
-## Conexión a Firestore (Firebase)
+Aplicación web progresiva (**PWA**) de código abierto para gestionar socios, carnetización digital segura con **QR dinámico anti-captura**, control de acceso en portería, asistencia deportiva por categorías, **book privado de fotos de encuentros y partidos**, fotos editables de la portada/deportes, grupos familiares, tesorería/cuotas, comprobantes antifraude y pagos online con **Mercado Pago**.
 
-**Dónde obtener los datos de conexión**
-
-1. Entra en [Firebase Console](https://console.firebase.google.com).
-2. Selecciona tu proyecto (o crea uno nuevo).
-3. Abre **Configuración del proyecto** (ícono de engranaje).
-4. En la sección **"Tus apps"**, elige tu app web o pulsa **"Agregar app"** → **Web** (`</>`).
-5. En el snippet de configuración, elige **"Config"** y copia el objeto `firebaseConfig` (apiKey, authDomain, projectId, etc.).
-
-**Dónde poner los datos en el proyecto**
-
-1. Copia el archivo `.env.example` a `.env.local` (en la raíz del proyecto).
-2. Rellena cada variable con el valor correspondiente del `firebaseConfig`:
-  - `VITE_FIREBASE_API_KEY` → `apiKey`
-  - `VITE_FIREBASE_AUTH_DOMAIN` → `authDomain`
-  - `VITE_FIREBASE_PROJECT_ID` → `projectId`
-  - `VITE_FIREBASE_STORAGE_BUCKET` → `storageBucket`
-  - `VITE_FIREBASE_MESSAGING_SENDER_ID` → `messagingSenderId`
-  - `VITE_FIREBASE_APP_ID` → `appId`
-3. La app usa esas variables en `src/firebase.js` para conectar; desde cualquier componente importa `db`:
-  `import { db } from '@/firebase'` y usa la API de Firestore.
+> **Autoría y origen:** Desarrollado originalmente por **Pablo Parola** del **Club Los Pinos** y liberado bajo licencia libre **MIT** ([LICENSE](./LICENSE)) para que cualquier club deportivo pueda adoptarlo, adaptarlo y desplegarlo gratuitamente conservando la atribución original.
 
 ---
 
-Este documento proporciona las especificaciones técnicas y funcionales para el desarrollo de la aplicación de Carnet Digital del club, diseñada para ser una PWA (Progressive Web App) integrada con Firebase.
-Proyecto: Sistema de Gestión y Carnetización Digital
+## Qué incluye el sistema
 
-1. Stack Tecnológico Sugerido
+| Módulo | Ruta | Qué resuelve | Roles habilitados |
+|---|---|---|---|
+| **Landing e Ingreso** | `/`, `/registro`, `/ingreso` | Portada pública con fotos editables, auto-registro con validación única por DNI, correo verificado y recuperación de contraseña. | Público |
+| **Carnet Digital PWA** | `/dashboard` | Carnet con **QR dinámico rotativo cada 60s** (con soporte offline), foto aprobada únicamente por administración, tema claro/oscuro, estado de deuda y acceso a pago online. | `socio` (y staff) |
+| **Book de Encuentros** | `/book` | Álbum privado de partidos y encuentros (hasta 3 fotos por partido + link al álbum externo), portada con lo más nuevo de cada deporte/categoría, historial cronológico descendente y visor Lightbox. | Socios activos (lectura) • `manager`, `administrativo`, `admin` (publicación) |
+| **Pago Online Público** | `/pagar`, `/pagar/:dni` | Link permanente por DNI sin login (ideal para enviar por WhatsApp a padres/tutores de menores) con **Mercado Pago Checkout Pro**, orden FIFO, soporte de Grupo Familiar y descarga de comprobante PDF. | Público |
+| **Portería** | `/porteria` | Escáner QR por cámara (`jsqr`) y búsqueda manual por DNI/N°, foto aprobada únicamente, semáforo de 4 estados (`HABILITADO`, `AVISO_VENCIDA`, `EN_MORA`, `DENEGADO` / `QR VENCIDO`) y bitácora inmutable de ingresos del día. | `portero`, `manager`, `cajero`, `administrativo`, `admin` |
+| **Managers / Deportes** | `/manager` | Categorización automática por edad (con reclasificación manual por equipo) y toma rápida de asistencia con foto (editable hasta 15 días atrás). | `manager`, `admin` |
+| **Caja, Tarifas y Cuotas** | `/caja` | Cuenta corriente con Regla de Oro (actualización al valor vigente), cobro estricto FIFO, plan de pago por socio, facturación masiva mensual, ajustes por excepción, anulaciones auditadas, Planilla Imputada con exportación CSV y links de pago por WhatsApp. | `cajero`, `admin` |
+| **Verificador de Recibos** | `/verificar`, `/verificar/:codigo` | Escáner QR antifraude para validar recibos oficiales `REC-XXXXXX` / `CLP-YYYY-...` y detectar comprobantes anulados o falsos. | `cajero`, `admin` |
+| **Gestión de Socios** | `/admin/socios` | Aprobación de altas, asignación correlativa de N° de socio, aprobación/rechazo de fotos, alta directa y baja lógica/definitiva. | `manager` (solo altas), `administrativo`, `admin` |
+| **Grupos Familiares** | `/admin/grupos-familiares` | Armado exclusivo de grupos (titular + asociados), facturación unificada en el titular y reflejo de deuda en el carnet de cada integrante. | `cajero`, `administrativo`, `admin` |
+| **Usuarios y Roles (RBAC)** | `/admin/usuarios` | Asignación multi-rol y deportes permitidos por manager. | `admin` |
+| **Plantillas de Correo** | `/admin/templates-mail` | Edición de asuntos y cuerpos de mails automáticos desde la web. | `administrativo`, `admin` |
+| **Integraciones (Web)** | `/admin/integraciones` | Carga, enmascaramiento y **prueba en vivo** de `MP_ACCESS_TOKEN` (Mercado Pago) y correo saliente **Gmail SMTP** sin entrar a la terminal ni redesplegar. | `admin` |
+| **Fotos de la Landing** | `/admin/landing` | Carga, reordenamiento y restauración de fotos del **Hero** (1 fija o varias rotativas) y de cada **deporte** en la portada pública sin editar código. | `admin` |
+| **Backup y Restauración** | `/admin/backup` | Exportación JSON lossless de Firestore y restauración merge no destructiva por lotes (excluye automáticamente secretos). | `admin` |
 
-Frontend: Vue.js (Elegido por compatibilidad con PWAs y facilidad de integración con Firebase) [Conversación previa].
-Backend as a Service: Firebase (Firestore Database, Firebase Auth, Firebase Storage).
-Formato: PWA (Debe permitir instalación en móviles y acceso offline básico para mostrar el carnet).
-2. Modelo de Datos (Firestore)
-Basado en las Clases Propuestas, el esquema debe seguir esta estructura:
-Colección: socios
-ID: Clave primaria.
-Codigo: Único. Es el disparador que habilita al socio; si no existe, no puede ingresar ni realizar actividades.
-Nombre: Mínimo 10 caracteres (Obligatorio).
-Dni: Obligatorio.
-Nacimiento: Fecha (Obligatorio para categorización).
-Mail: Obligatorio (Requiere verificación).
-Foto: URL de imagen subida. Requiere aprobación administrativa.
-FotoAprobada: URL de la imagen que efectivamente se muestra en el carnet.
-ActividadID: Vinculación con Hockey, Rugby, Activo o Adherente.
-Password: Obligatorio con doble verificación.
-Colección: asistencia
-deporte: Rugby / Hockey.
-categoria: Dinámica según deporte.
-fecha: Fecha del registro (permite edición hasta 15 días atrás).
-presente: Booleano.
-usuario_manager_id: ID del responsable de la toma.
-3. Lógica de Negocio y Categorización
-Reglas de Categoría por Edad:
-Rugby:
-Infantiles: Escuelita hasta M14 (según año de cumplimiento de edad).
-Juveniles: M15 hasta M19.
-Plantel Superior: Desde 20 años.
-Veteranos: Desde 35 años (asignados por manager).
-Hockey:
-Décima a Octava: Infantiles (ej. Décima: nacidas en 2018-2019).
-Séptima a Quinta: Cadetes.
-Mayores y Cuarta: Mayores.
-Esquema de Cuotas (Enero 2026):
-Actualización: Las cuotas adeudadas se actualizan automáticamente al valor de la fecha de pago.
-Métodos:
-Efectivo/Transferencia: 10 cuotas (Febrero a Noviembre).
-Tarjeta de Crédito: 12 cuotas con 10% de descuento.
-Precios Base (Ejemplos):
-Adherentes: $21.000 (Efectivo) / $16.000 (Tarjeta).
-Hockey Cadetes: $22.500 base + $13.500 adicional = $36.000 (Plan 10 cuotas).
-4. Funcionalidades del Carnet Digital
-Seguridad: Implementación de QR Dinámico para evitar plagio o intercambio de carnets.
-Validación: El QR debe cambiar de estado según la morosidad del socio; el acceso en portería depende de estar "al día" con la cuota.
-Visualización: Debe mostrar la FotoAprobada. Si no existe, no se visualiza carnet.
-5. Módulos de la Aplicación
-App de Socio (PWA): Registro mediante DNI, edición de perfil, consulta de estado de deuda y pago electrónico.
-Módulo de Manager Deportivo: Toma de lista por categoría (filtro por deporte y fecha). Muestra cuadro con fotos y check de presencia.
-Módulo de Gestión (Web): Administración central de socios, aprobación de fotos y gestión de cobros por parte del cajero.
-6. Requisitos de Registro
-Si el DNI no existe en el sistema, se permite el registro.
-Si el DNI existe, se solicita password para ingresar al perfil.
-La verificación de Email es obligatoria tras la creación del usuario.
+### Stack tecnológico
+- **Frontend:** Vue 3 + Vite 7 + Tailwind CSS v4 + `vite-plugin-pwa` + `qrcode.vue` + `jsqr` + `jspdf`.
+- **Backend:** Firebase Auth, Cloud Firestore, Firebase Storage, Firebase Hosting y Cloud Functions Gen2 (Node.js 22).
+- **Tests:** Vitest + `@vue/test-utils` (`jsdom`) con suite unitaria, funcional, RBAC y guardia automática de backup vs `firestore.rules`.
 
-Para construir la aplicación de carnet digital utilizando **Vue.js**, te sugiero una arquitectura **modular y basada en servicios**, optimizada para funcionar como una **PWA (Progressive Web App)** y sincronizada con **Firebase**.
+---
 
-Dada la complejidad del sistema (que incluye registro de socios, validación de fotos, cobro de cuotas y toma de asistencia), esta es la estructura recomendada:
+## Cómo implementarlo en tu club (paso a paso)
 
-**1. Arquitectura de Carpetas por Funcionalidad (Feature-based)**
+### Requisitos previos
+- **Node.js 20 o superior** (recomendado Node 22 para coincidir con Cloud Functions).
+- Cuenta de Google para crear un proyecto en [Firebase Console](https://console.firebase.google.com).
+- CLI de Firebase instalada globalmente:
+  ```bash
+  npm install -g firebase-tools
+  firebase login
+  ```
+- *(Opcional para Mercado Pago y envío automático de mails)* Plan **Blaze** en Firebase (pago por uso con cuota gratuita generosa; un club chico/mediano suele quedar en $0 o pocos dólares mensuales).
 
-En lugar de agrupar solo por tipo de archivo, agrupa por los módulos definidos en los requisitos:
+---
 
-- **Module-Socio:** Gestión del perfil, carga de foto y visualización del carnet con QR dinámico.
-- **Module-Manager:** Interfaz para la toma de lista por deporte y categoría.
-- **Module-Admin/Gestion:** Panel para la aprobación de fotos y administración de cuotas.
+### Paso 1 — Clonar el repositorio e instalar dependencias
 
-**2. Capa de Servicios (Firebase Integration)**
+```bash
+git clone https://github.com/pabloparola/carnetclublospinos.git mi-club-carnet
+cd mi-club-carnet
 
-No mezcles la lógica de Firebase dentro de tus componentes. Crea una capa de **Servicios** que maneje:
+# Dependencias del frontend
+npm install
 
-- **Auth Service:** Registro con DNI y validación de correo.
-- **Firestore Service:** Para las colecciones de `SOCIOS`, `CUOTAS` y `ASISTENCIA`. Es vital usar *listeners* en tiempo real para que el carnet refleje el estado de pago de la cuota al instante.
-- **Storage Service:** Específico para la subida de la `Foto` y la gestión de la `FotoAprobada` tras la validación del administrador.
+# Dependencias de Cloud Functions (si vas a usar Mercado Pago y mails automáticos)
+cd functions
+npm install
+cd ..
+```
 
-**3. Gestión de Estado (Pinia / Vuex)**
+---
 
-Utiliza un almacén de estado global para centralizar la información que cruza toda la app:
+### Paso 2 — Crear y conectar tu proyecto de Firebase
 
-- **User Store:** Almacena los datos del socio logueado y su `ActividadID` (Rugby, Hockey, etc.).
-- **UI Store:** Maneja el estado del carnet (si debe mostrarse o no según la existencia de la `FotoAprobada`).
-- **Asistencia Store:** Para que el manager pueda filtrar rápidamente por **Deporte** y **Categoría** (ej. M10 o Séptima) antes de cargar los presentes.
+1. Entrá a [Firebase Console](https://console.firebase.google.com) y creá un proyecto nuevo (por ejemplo `carnet-mi-club`).
+2. Habilitá estos servicios desde el menú lateral:
+   - **Authentication** → Método de acceso: **Correo electrónico / contraseña**.
+   - **Firestore Database** → Crear base de datos en modo producción.
+   - **Storage** → Crear bucket por defecto.
+   - **Hosting** → Activar Firebase Hosting.
+   - *(Para Mercado Pago y mails automáticos)* Activá el plan **Blaze** y **Functions**.
+3. En **Configuración del proyecto → Tus apps → Agregar app Web (`</>`)**, copiá el objeto `firebaseConfig`.
+4. Creá `.env.local` en la raíz a partir de `.env.example` y pegá tus credenciales:
+   ```bash
+   cp .env.example .env.local
+   ```
+   Variables en `.env.local`:
+   ```env
+   VITE_FIREBASE_API_KEY=...
+   VITE_FIREBASE_AUTH_DOMAIN=...
+   VITE_FIREBASE_PROJECT_ID=...
+   VITE_FIREBASE_STORAGE_BUCKET=...
+   VITE_FIREBASE_MESSAGING_SENDER_ID=...
+   VITE_FIREBASE_APP_ID=...
+   ```
+5. Actualizá `.firebaserc` con el ID de tu proyecto Firebase:
+   ```json
+   {
+     "projects": {
+       "default": "carnet-mi-club"
+     }
+   }
+   ```
 
-**4. Componentes Reutilizables Clave**
+---
 
-- **Componente Carnet:** Debe ser un componente aislado que reciba la `FotoAprobada` y genere el **QR dinámico**. Este componente debe estar optimizado para el acceso *offline* de la PWA.
-- **Componente ListaAsistencia:** Un cuadro por jugador con foto y checkbox de presente, ordenado alfabéticamente como pide el requisito del manager.
+### Paso 3 — Personalizar marca, deportes y tarifas de tu club
 
-**5. Lógica de Categorización Centralizada**
+Antes de desplegar, revisá esta tabla de archivos clave para adaptar el sistema a la identidad y reglas de tu club:
 
-Te conviene crear una **utilidad (Utility Class/Composable)** que contenga las reglas de negocio para clasificar a los socios según su nacimiento:
+| Qué personalizar | Archivo(s) | Qué cambiar |
+|---|---|---|
+| **Logo e íconos PWA** | `public/images/logo-los-pinos.png`, `vite.config.js` | Reemplazá el escudo/logo, cambiá `name`, `short_name` y `description` en `vite.config.js` y ejecutá `npm run generate-pwa-icons`. |
+| **Nombre del club y textos** | `src/modules/landing/`, `src/modules/carnet/views/SocioDashboard.vue`, `src/modules/caja/utils/comprobantePdf.js` | Reemplazá "Club Los Pinos" y textos de bienvenida/comprobantes por los de tu institución. *(Las fotos de Hero y Deportes luego las cambiás desde `/admin/landing` sin tocar código).* |
+| **Dominio público (Hosting)** | `functions/index.js` (`PUBLIC_ORIGIN`) y `src/modules/caja/utils/comprobanteUtils.js` (`DEFAULT_PUBLIC_ORIGIN`) | Cambiá `https://carnet-club-los-pinos.web.app` por `https://<tu-proyecto>.web.app` (o tu dominio propio). |
+| **Clave de firma del QR dinámico** | `src/modules/carnet/utils/carnetQr.js` (`CARNET_QR_SALT`) | Cambiá el valor de `CARNET_QR_SALT` por una cadena única propia de tu club. |
+| **Actividades y deportes** | `src/modules/carnet/constants/actividades.js`, `src/services/auth/permissions.js` (`DEPORTES`) | Ajustá los deportes/actividades (por defecto Rugby, Hockey, Activo, Adherente y Colaborador exento). |
+| **Categorías por edad** | `src/modules/manager/utils/categorizacion.js` | Adaptá las divisiones etarias según el reglamento de tus deportes. |
+| **Tarifas iniciales** | `src/modules/caja/utils/cuotasCalculator.js` (`DEFAULT_TARIFAS_2026`) y `functions/src/pagosCore.js` (`DEFAULT_TARIFAS_BASE`) | Ajustá los valores base y adicionales (luego también se editan en vivo desde `/caja`). |
 
-- **Rugby:** Lógica para separar Infantiles (hasta M14), Juveniles y Plantel Superior.
-- **Hockey:** Lógica para divisiones cada 2 años (Décima a Mayores).
+---
 
-**6. Configuración PWA (Vite PWA Plugin)**
+### Paso 4 — Probar localmente y verificar tests
 
-Es fundamental para cumplir con el requisito de que el carnet sea accesible "con o sin conexión a internet". Debes configurar el *Service Worker* para cachear:
+```bash
+# Correr toda la suite de tests (unitarios, funcionales, RBAC y guardia de backup)
+npm test
 
-1. La última versión del **QR dinámico**.
-2. La `FotoAprobada` del socio.
-3. Los datos básicos del perfil para que la identificación funcione en áreas con mala señal (como campos de juego).
+# Levantar entorno de desarrollo local
+npm run dev
+```
 
-Esta arquitectura te permitirá escalar fácilmente desde la app básica del socio hasta el complejo sistema de gestión de cuotas y cobros que requiere el club
+---
+
+### Paso 5 — Desplegar en Firebase
+
+Compilá el frontend y desplegá reglas, funciones y hosting.
+
+> **Nota para Windows PowerShell:** ejecutá cada target de `firebase deploy` en comandos separados para evitar que PowerShell interprete la coma como arreglo.
+
+```bash
+# 1. Build de producción (PWA)
+npm run build
+
+# 2. Reglas de seguridad Firestore y Storage
+firebase deploy --only firestore:rules
+firebase deploy --only storage
+
+# 3. Cloud Functions (pagosApi para Mercado Pago/Link público + sendMailOnCreate para mails)
+# Nota: la primera vez definí los 3 secretos base (pueden reemplazarse luego desde /admin/integraciones)
+firebase functions:secrets:set GMAIL_USER
+firebase functions:secrets:set GMAIL_APP_PASSWORD
+firebase functions:secrets:set MP_ACCESS_TOKEN
+firebase deploy --only functions
+
+# 4. Firebase Hosting
+firebase deploy --only hosting
+```
+
+---
+
+### Paso 6 — Alta del primer Administrador y configuración desde la web
+
+1. **Creá tu cuenta inicial** ingresando a `https://<tu-proyecto>.web.app/registro` (o creando el usuario en Firebase Authentication).
+2. **Asignale rol `admin` una única vez** desde Firebase Console → **Firestore Database** → colección `usuarios` → documento con ID igual al `UID` de tu usuario:
+   ```json
+   {
+     "uid": "<TU_UID>",
+     "mail": "admin@tuclub.com",
+     "nombre": "Nombre Administrador",
+     "roles": ["socio", "admin"],
+     "deportesAsignados": [],
+     "activo": true
+   }
+   ```
+3. **A partir de aquí no necesitás volver a la terminal:**
+   - Entrá a **`/admin/usuarios`** para asignar roles (`administrativo`, `cajero`, `manager`, `portero`) al resto del equipo.
+   - Entrá a **`/admin/integraciones`** para cargar, cambiar o **probar en vivo** el `MP_ACCESS_TOKEN` de Mercado Pago (Checkout Pro) y la cuenta de correo saliente **Gmail SMTP / App Password**.
+   - Entrá a **`/admin/landing`** para subir las fotos de portada (**Hero**, 1 fija o varias rotativas) y la foto destacada de cada deporte en la página de inicio.
+   - Entrá a **`/book`** (como `admin`, `administrativo` o `manager`) para publicar encuentros/partidos con hasta 3 fotos y enlace al álbum completo.
+   - Entrá a **`/caja`** → pestaña **Tarifas** para cargar y ajustar los importes vigentes del club.
+   - Entrá a **`/admin/templates-mail`** para personalizar los correos de bienvenida y comprobantes.
+   - Entrá a **`/admin/backup`** periódicamente para descargar respaldos JSON de toda la base de datos.
+
+---
+
+## Checklist de puesta en marcha para un nuevo club
+
+- [ ] Proyecto Firebase creado con Auth (Email/Password), Firestore, Storage y Hosting activos.
+- [ ] `.env.local` y `.firebaserc` configurados con los datos del nuevo proyecto.
+- [ ] Logo, `vite.config.js`, `PUBLIC_ORIGIN` y `CARNET_QR_SALT` personalizados para tu club.
+- [ ] `npm test` y `npm run build` ejecutados sin errores.
+- [ ] `firestore:rules`, `storage`, `functions` y `hosting` desplegados en tu proyecto.
+- [ ] Primer usuario promovido a `admin` en `usuarios/{uid}`.
+- [ ] Credenciales de Mercado Pago y Gmail verificadas con el botón **Probar conexión** en `/admin/integraciones`.
+- [ ] Fotos de portada (Hero) y deportes personalizadas en `/admin/landing`.
+- [ ] Tarifas iniciales cargadas en `/caja` y prueba completa de alta → aprobación → carnet → portería → book → cobro realizada.
+
+---
+
+## Seguridad y respaldo de datos
+
+- **Reglas de Firestore y Storage (`firestore.rules`, `storage.rules`):** control granular por rol RBAC; las fotos del Book (`/book/**`) y de socios (`/socios/**`) solo son accesibles para usuarios autenticados; las colecciones de auditoría (`anulaciones_cuotas`, `ajustes_cuotas`, `facturaciones_mensuales`, `accesos_porteria`, `pagos_mp_procesados`) son inmutables (`allow update, delete: if false`).
+- **Credenciales protegidas (`config_secretos`):** bloqueadas al navegador (`allow read, write: if false`), accesibles solo desde Cloud Functions (Admin SDK) y excluidas explícitamente de `/admin/backup` para evitar exportar tokens en texto plano.
+- **Guardia automática de backup:** `tests/unit/backupSerializer.spec.js` verifica en cada corrida de `npm test` que toda colección declarada en `firestore.rules` esté contemplada en el backup (o explícitamente excluida).
+
+---
+
+## Licencia y Autoría
+
+Este proyecto fue diseñado y desarrollado por **Pablo Parola — Club Los Pinos** y se distribuye bajo la **Licencia MIT** ([ver archivo LICENSE](./LICENSE)).
+
+Podés usar, copiar, modificar y desplegar libremente este sistema en tu club deportivo —incluso adaptándolo a otros deportes o reglamentos— con la única condición de **mantener el aviso de derechos de autor y la mención de autoría original**:
+
+> *Sistema basado en el desarrollo original de **Pablo Parola — Club Los Pinos** (Licencia MIT).*

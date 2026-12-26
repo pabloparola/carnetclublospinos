@@ -2,7 +2,7 @@
 import { computed, ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import QrcodeVue from 'qrcode.vue'
-import { ClipboardCheck, CreditCard, Link2, LogOut, MessageCircle, Moon, QrCode, ShieldCheck, Sun, Wallet } from 'lucide-vue-next'
+import { BookOpen, ClipboardCheck, CreditCard, Link2, LogOut, MessageCircle, Moon, QrCode, ShieldCheck, Sun, Wallet } from 'lucide-vue-next'
 import { onAuthStateChanged, sendEmailVerification, signOut } from 'firebase/auth'
 import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage'
 import { auth, storage } from '@/firebase'
@@ -352,6 +352,16 @@ onBeforeUnmount(() => {
     <div class="dashboard-container">
       <div class="dashboard-topbar">
         <RouterLink
+          v-if="user"
+          to="/book"
+          data-testid="dashboard-book-link"
+          class="dashboard-nav-btn"
+          style="text-decoration: none;"
+        >
+          <BookOpen :size="16" />
+          <span>Book</span>
+        </RouterLink>
+        <RouterLink
           v-if="user && can(PERMISSIONS.CARNET_VALIDATE)"
           to="/porteria"
           class="dashboard-theme-btn"
@@ -686,6 +696,7 @@ onBeforeUnmount(() => {
   margin-bottom: 0.75rem;
 }
 
+.dashboard-nav-btn,
 .dashboard-theme-btn,
 .dashboard-logout-btn {
   display: inline-flex;
@@ -702,6 +713,7 @@ onBeforeUnmount(() => {
   transition: background-color 0.2s, border-color 0.2s, color 0.2s;
 }
 
+.dashboard-nav-btn:hover,
 .dashboard-theme-btn:hover {
   background-color: var(--background);
 }

@@ -181,6 +181,18 @@ service cloud.firestore {
       allow write: if isAdminOrStaff();
     }
 
+    // Configuración visual pública de la landing (fotos del Hero y de cada deporte)
+    match /config_landing/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Book privado de encuentros y partidos (lectura solo usuarios autenticados; escritura staff/manager)
+    match /book_encuentros/{encuentroId} {
+      allow read: if isSignedIn();
+      allow write: if hasAnyRole(['admin', 'administrativo', 'manager']);
+    }
+
     // Credenciales privadas de integraciones (Mercado Pago y Mail SMTP) — solo servidor Admin SDK
     match /config_secretos/{secretId} {
       allow read, write: if false;

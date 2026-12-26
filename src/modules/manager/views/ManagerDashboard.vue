@@ -13,6 +13,7 @@ import {
   RotateCcw,
   RefreshCw,
   UserPlus,
+  BookOpen,
   Search
 } from 'lucide-vue-next'
 import { DEPORTES, PERMISSIONS } from '@/services/auth/permissions'
@@ -278,6 +279,14 @@ onMounted(async () => {
             <RefreshCw class="h-4 w-4" />
             Actualizar
           </button>
+          <RouterLink
+            v-if="can(PERMISSIONS.BOOK_MANAGE)"
+            to="/book"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-900 hover:bg-emerald-100"
+          >
+            <BookOpen class="h-4 w-4" />
+            Book
+          </RouterLink>
           <RouterLink
             v-if="can(PERMISSIONS.SOCIOS_CREATE)"
             to="/admin/socios"

@@ -34,6 +34,11 @@ describe('RBAC permissions matrix', () => {
     expect(hasPermission([ROLES.ADMINISTRATIVO], PERMISSIONS.INTEGRACIONES_MANAGE)).toBe(false)
     expect(hasPermission([ROLES.CAJERO], PERMISSIONS.INTEGRACIONES_MANAGE)).toBe(false)
     expect(hasPermission([ROLES.ADMIN], PERMISSIONS.INTEGRACIONES_MANAGE)).toBe(true)
+    expect(hasPermission([ROLES.ADMINISTRATIVO], PERMISSIONS.LANDING_MEDIA_MANAGE)).toBe(false)
+    expect(hasPermission([ROLES.ADMIN], PERMISSIONS.LANDING_MEDIA_MANAGE)).toBe(true)
+    expect(hasPermission([ROLES.ADMINISTRATIVO], PERMISSIONS.BOOK_MANAGE)).toBe(true)
+    expect(hasPermission([ROLES.MANAGER], PERMISSIONS.BOOK_MANAGE)).toBe(true)
+    expect(hasPermission([ROLES.SOCIO], PERMISSIONS.BOOK_MANAGE)).toBe(false)
   })
 
   it('limita a portero solo a validación de carnet y a cajero a cuotas/cobranzas', () => {

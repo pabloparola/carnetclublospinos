@@ -205,6 +205,9 @@ describe('Router Auth & RBAC Guard (funcional)', () => {
     await testRouter.push('/admin/integraciones')
     expect(testRouter.currentRoute.value.name).toBe('admin-integraciones')
 
+    await testRouter.push('/admin/landing')
+    expect(testRouter.currentRoute.value.name).toBe('admin-landing-media')
+
     mockLoadUserAccess.mockResolvedValue({ uid: 'uid-staff', roles: ['administrativo'], activo: true })
     const staffRouter = buildTestRouter()
     await staffRouter.push('/admin/backup')
@@ -217,6 +220,12 @@ describe('Router Auth & RBAC Guard (funcional)', () => {
     await staffRouter2.isReady()
     expect(staffRouter2.currentRoute.value.name).toBe('socio-dashboard')
     expect(staffRouter2.currentRoute.value.query.denied).toBe('1')
+
+    const staffRouter3 = buildTestRouter()
+    await staffRouter3.push('/admin/landing')
+    await staffRouter3.isReady()
+    expect(staffRouter3.currentRoute.value.name).toBe('socio-dashboard')
+    expect(staffRouter3.currentRoute.value.query.denied).toBe('1')
   })
 
   it('permite /porteria a portero y admin, y lo bloquea para socio', async () => {
@@ -251,5 +260,20 @@ describe('Router Auth & RBAC Guard (funcional)', () => {
     await publicRouter.push('/pagar/48123456')
     expect(publicRouter.currentRoute.value.name).toBe('pago-publico-dni')
     expect(publicRouter.currentRoute.value.params.dni).toBe('48123456')
+  })
+
+  it('bloquea /book sin sesión y permite /book a socios autenticados', async () => {
+    mockAuth.currentUser = null
+    const anonRouter = buildTestRouter()
+    await anonRouter.push('/book')
+    await anonRouter.isReady()
+    expect(anonRouter.currentRoute.value.name).toBe('ingreso-socio')
+    expect(anonRouter.currentRoute.value.query.redirect).toBe('/book')
+
+    mockAuth.currentUser = { uid: 'uid-socio' }
+    const socioRouter = buildTestRouter()
+    await socioRouter.push('/book')
+    await socioRouter.isReady()
+    expect(socioRouter.currentRoute.value.name).toBe('book-encuentros')
   })
 })

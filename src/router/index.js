@@ -12,12 +12,14 @@ import AdminSocios from '@/modules/admin/views/AdminSocios.vue'
 import AdminUsuarios from '@/modules/admin/views/AdminUsuarios.vue'
 import AdminBackup from '@/modules/admin/views/AdminBackup.vue'
 import AdminIntegraciones from '@/modules/admin/views/AdminIntegraciones.vue'
+import AdminLandingMedia from '@/modules/admin/views/AdminLandingMedia.vue'
 import AdminGruposFamiliares from '@/modules/admin/views/AdminGruposFamiliares.vue'
 import ManagerDashboard from '@/modules/manager/views/ManagerDashboard.vue'
 import CajaDashboard from '@/modules/caja/views/CajaDashboard.vue'
 import VerificarComprobante from '@/modules/caja/views/VerificarComprobante.vue'
 import PorteriaDashboard from '@/modules/porteria/views/PorteriaDashboard.vue'
 import PagoPublico from '@/modules/pagos/views/PagoPublico.vue'
+import BookDashboard from '@/modules/book/views/BookDashboard.vue'
 
 export async function getAuthenticatedUser() {
   if (typeof auth?.authStateReady === 'function') {
@@ -72,6 +74,12 @@ export const routes = [
     meta: { requiresAuth: true }
   },
   {
+    path: '/book',
+    name: 'book-encuentros',
+    component: BookDashboard,
+    meta: { requiresAuth: true }
+  },
+  {
     path: '/admin/templates-mail',
     name: 'admin-mail-templates',
     component: AdminMailTemplates,
@@ -100,6 +108,12 @@ export const routes = [
     name: 'admin-integraciones',
     component: AdminIntegraciones,
     meta: { requiresAuth: true, requiredPermission: PERMISSIONS.INTEGRACIONES_MANAGE }
+  },
+  {
+    path: '/admin/landing',
+    name: 'admin-landing-media',
+    component: AdminLandingMedia,
+    meta: { requiresAuth: true, requiredPermission: PERMISSIONS.LANDING_MEDIA_MANAGE }
   },
   {
     path: '/admin/grupos-familiares',

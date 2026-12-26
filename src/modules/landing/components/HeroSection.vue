@@ -1,5 +1,14 @@
 <script setup>
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
+import { DEFAULT_HERO_IMAGES } from '../services/LandingMediaService'
+
+const props = defineProps({
+  heroImages: {
+    type: Array,
+    default: () => DEFAULT_HERO_IMAGES
+  }
+})
 
 const stats = [
   { value: '73+', label: 'Años de historia' },
@@ -7,15 +16,61 @@ const stats = [
   { value: '2', label: 'Disciplinas' },
   { value: '20+', label: 'Equipos' },
 ]
+
+const slides = computed(() => {
+  const list = Array.isArray(props.heroImages) && props.heroImages.length > 0
+    ? props.heroImages
+    : DEFAULT_HERO_IMAGES
+  return list.map((item) =>
+    typeof item === 'string'
+      ? { url: item, alt: 'Instalaciones Club Los Pinos' }
+      : { url: item.url, alt: item.alt || 'Instalaciones Club Los Pinos' }
+  )
+})
+
+const currentIndex = ref(0)
+let slideTimer = null
+
+function startRotation() {
+  if (slideTimer) {
+    clearInterval(slideTimer)
+    slideTimer = null
+  }
+  if (slides.value.length > 1) {
+    slideTimer = setInterval(() => {
+      currentIndex.value = (currentIndex.value + 1) % slides.value.length
+    }, 6000)
+  }
+}
+
+watch(
+  () => slides.value.length,
+  (len) => {
+    if (currentIndex.value >= len) currentIndex.value = 0
+    startRotation()
+  }
+)
+
+onMounted(startRotation)
+onBeforeUnmount(() => {
+  if (slideTimer) {
+    clearInterval(slideTimer)
+    slideTimer = null
+  }
+})
 </script>
 
 <template>
   <section id="inicio" class="hero-section">
-    <!-- Background Image -->
+    <!-- Background Image(s) -->
     <img
-      src="/images/club-hero.jpg"
-      alt="Instalaciones Club Los Pinos"
+      v-for="(slide, idx) in slides"
+      :key="`${slide.url}-${idx}`"
+      :src="slide.url"
+      :alt="slide.alt"
+      data-testid="hero-bg-image"
       class="hero-bg"
+      :class="{ 'hero-bg-active': idx === currentIndex }"
     />
     <!-- Overlay -->
     <div class="hero-overlay" />
@@ -43,6 +98,19 @@ const stats = [
           <p class="hero-stat-label">{{ stat.label }}</p>
         </div>
       </div>
+    </div>
+
+    <!-- Indicators when multiple hero photos -->
+    <div v-if="slides.length > 1" class="hero-dots" aria-label="Fotos de portada">
+      <button
+        v-for="(slide, idx) in slides"
+        :key="`dot-${idx}`"
+        type="button"
+        class="hero-dot"
+        :class="{ 'hero-dot-active': idx === currentIndex }"
+        :aria-label="`Ver foto ${idx + 1}`"
+        @click="currentIndex = idx"
+      />
     </div>
 
     <!-- Scroll indicator -->
@@ -74,6 +142,39 @@ const stats = [
   width: 100%;
   height: 100%;
   object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.9s ease-in-out;
+}
+
+.hero-bg-active {
+  opacity: 1;
+}
+
+.hero-dots {
+  position: absolute;
+  bottom: 4.25rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  display: flex;
+  gap: 0.5rem;
+}
+
+.hero-dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 9999px;
+  border: 1px solid rgba(248, 250, 252, 0.7);
+  background-color: rgba(15, 23, 42, 0.45);
+  cursor: pointer;
+  padding: 0;
+  transition: background-color 0.2s, transform 0.2s;
+}
+
+.hero-dot-active {
+  background-color: #4ade80;
+  border-color: #4ade80;
+  transform: scale(1.2);
 }
 
 .hero-overlay {

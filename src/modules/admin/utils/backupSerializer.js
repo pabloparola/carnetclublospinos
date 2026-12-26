@@ -51,6 +51,8 @@ export const BACKUP_COLLECTIONS = Object.freeze([
   },
   { name: 'asistencias', label: 'Asistencias', description: 'Registros de asistencia por deporte, categoría y fecha.' },
   { name: 'mail_templates', label: 'Plantillas de Mail', description: 'Plantillas editables de correos del sistema.' },
+  { name: 'config_landing', label: 'Fotos de Landing', description: 'Configuración de fotos del Hero y de cada deporte en la página de inicio.' },
+  { name: 'book_encuentros', label: 'Book de Encuentros', description: 'Álbum privado de partidos y encuentros por deporte y categoría (hasta 3 fotos y link externo).' },
   { name: 'actividades', label: 'Actividades', description: 'Catálogo de actividades configuradas en Firestore.' }
 ])
 

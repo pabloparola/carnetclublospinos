@@ -22,6 +22,8 @@ import {
   ShieldCheck,
   Database,
   KeyRound,
+  Image as ImageIcon,
+  BookOpen,
   UsersRound,
   QrCode,
   X
@@ -397,6 +399,14 @@ onMounted(() => {
             Actualizar
           </button>
           <RouterLink
+            v-if="can(PERMISSIONS.BOOK_MANAGE)"
+            to="/book"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <BookOpen class="h-4 w-4" />
+            Book
+          </RouterLink>
+          <RouterLink
             v-if="can(PERMISSIONS.CARNET_VALIDATE)"
             to="/porteria"
             class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
@@ -451,6 +461,14 @@ onMounted(() => {
           >
             <KeyRound class="h-4 w-4" />
             Integraciones
+          </RouterLink>
+          <RouterLink
+            v-if="can(PERMISSIONS.LANDING_MEDIA_MANAGE)"
+            to="/admin/landing"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-sm font-semibold text-emerald-900 hover:bg-emerald-100"
+          >
+            <ImageIcon class="h-4 w-4" />
+            Fotos Landing
           </RouterLink>
           <RouterLink
             v-if="can(PERMISSIONS.MAIL_TEMPLATES_MANAGE)"

@@ -1,20 +1,43 @@
 <script setup>
-const sports = [
+import { computed } from 'vue'
+import { DEFAULT_SPORT_IMAGES } from '../services/LandingMediaService'
+
+const props = defineProps({
+  sportImages: {
+    type: Object,
+    default: () => DEFAULT_SPORT_IMAGES
+  }
+})
+
+const BASE_SPORTS = [
   {
+    code: 'RUGBY',
     name: 'Rugby',
-    image: '/images/rugby-hero.jpg',
+    defaultImage: '/images/rugby-hero.jpg',
     description:
       'Nuestro plantel de rugby compite en las principales divisiones, con equipos en todas las categorias formativas y mayores. Formamos jugadores con valores, disciplina y espiritu de equipo.',
-    categories: ['Infantiles', 'Juveniles', 'Intermedia', 'Primera','Veteranos'],
+    categories: ['Infantiles', 'Juveniles', 'Intermedia', 'Primera', 'Veteranos'],
   },
   {
+    code: 'HOCKEY',
     name: 'Hockey',
-    image: '/images/hockey-hero.jpg',
+    defaultImage: '/images/hockey-hero.jpg',
     description:
       'El hockey es una de las columnas del club. Con una cancha sintetica de primer nivel, nuestras jugadoras y jugadores se destacan en los torneos regionales y nacionales.',
     categories: ['Escuelita', 'Menores', 'Juveniles', 'Primera', 'Cuarta'],
   },
 ]
+
+const sports = computed(() =>
+  BASE_SPORTS.map((s) => {
+    const custom = props.sportImages?.[s.code]
+    const customUrl = typeof custom === 'string' ? custom : custom?.url
+    return {
+      ...s,
+      image: customUrl || s.defaultImage
+    }
+  })
+)
 </script>
 
 <template>
@@ -38,6 +61,7 @@ const sports = [
             <img
               :src="sport.image"
               :alt="`${sport.name} en Club Los Pinos`"
+              :data-testid="`sport-image-${sport.code}`"
               class="sports-card-image"
             />
             <div class="sports-card-image-overlay" />
