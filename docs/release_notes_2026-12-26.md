@@ -23,3 +23,10 @@
   - **Seguridad y Backup:** `firestore.rules` (`config_landing` y `book_encuentros`), `storage.rules` (`/landing/**` lectura pública / escritura `admin` y `/book/**` lectura autenticada / escritura staff-manager, validando `image/*` ≤ 8 MB) y alta de ambas colecciones en `BACKUP_COLLECTIONS` (validado por el test guardia).
   - **Documentación y Licencia (`README.md`, `LICENSE`):** guía completa de clonado, personalización, Firebase, tests y puesta en marcha desde la web para cualquier club deportivo bajo Licencia MIT (`Copyright (c) 2026 Pablo Parola — Club Los Pinos`).
 - **Estado de verificación:** `PASS` (`npm test` 29/29 archivos / 111/111 tests, `npm run build` OK, `firebase deploy` de `firestore.rules`, `storage.rules` y `hosting` OK).
+
+## Manual Funcional en Word para el Administrador del Club
+
+- **Resumen de contexto:** Generación de documentación institucional lista para entregar al administrador y Comisión Directiva explicando todas las capacidades, pantallas, roles, reglas de negocio y rutinas operativas del sistema.
+- **Cambios principales:**
+  - Nuevo documento `docs/manual-administrador-club-los-pinos.docx` (7 páginas A4 con portada institucional y escudo del club) cubriendo los 15 módulos del sistema: Carnet Digital PWA con QR dinámico y modo offline, Portería, Managers/Asistencia, Caja/Tarifas/Cuotas/Grupos Familiares/Comprobantes QR, Pagos Online Mercado Pago y Link Público `/pagar/:dni`, Book privado de encuentros, Fotos de Landing, Panel de Integraciones web sin terminal, Backup/Restauración y rutina operativa recomendada.
+- **Estado de verificación:** `PASS` (revisión visual completa de las 7 páginas generadas sin cortes ni desbordes).
