@@ -21,6 +21,7 @@ import {
   Wallet,
   ShieldCheck,
   Database,
+  KeyRound,
   UsersRound,
   QrCode,
   X
@@ -442,6 +443,14 @@ onMounted(() => {
           >
             <Database class="h-4 w-4" />
             Backup BD
+          </RouterLink>
+          <RouterLink
+            v-if="can(PERMISSIONS.INTEGRACIONES_MANAGE)"
+            to="/admin/integraciones"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50 px-3.5 py-2 text-sm font-semibold text-sky-900 hover:bg-sky-100"
+          >
+            <KeyRound class="h-4 w-4" />
+            Integraciones
           </RouterLink>
           <RouterLink
             v-if="can(PERMISSIONS.MAIL_TEMPLATES_MANAGE)"

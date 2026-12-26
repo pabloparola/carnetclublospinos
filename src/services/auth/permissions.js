@@ -52,7 +52,8 @@ export const PERMISSIONS = Object.freeze({
   TARIFAS_MANAGE: 'tarifas:manage',
   MAIL_TEMPLATES_MANAGE: 'mail_templates:manage',
   ROLES_MANAGE: 'roles:manage',
-  BACKUP_MANAGE: 'backup:manage'
+  BACKUP_MANAGE: 'backup:manage',
+  INTEGRACIONES_MANAGE: 'integraciones:manage'
 })
 
 const ROLE_PERMISSIONS = Object.freeze({

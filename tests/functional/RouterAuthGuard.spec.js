@@ -202,12 +202,21 @@ describe('Router Auth & RBAC Guard (funcional)', () => {
     await testRouter.push('/admin/backup')
     expect(testRouter.currentRoute.value.name).toBe('admin-backup')
 
+    await testRouter.push('/admin/integraciones')
+    expect(testRouter.currentRoute.value.name).toBe('admin-integraciones')
+
     mockLoadUserAccess.mockResolvedValue({ uid: 'uid-staff', roles: ['administrativo'], activo: true })
     const staffRouter = buildTestRouter()
     await staffRouter.push('/admin/backup')
     await staffRouter.isReady()
     expect(staffRouter.currentRoute.value.name).toBe('socio-dashboard')
     expect(staffRouter.currentRoute.value.query.denied).toBe('1')
+
+    const staffRouter2 = buildTestRouter()
+    await staffRouter2.push('/admin/integraciones')
+    await staffRouter2.isReady()
+    expect(staffRouter2.currentRoute.value.name).toBe('socio-dashboard')
+    expect(staffRouter2.currentRoute.value.query.denied).toBe('1')
   })
 
   it('permite /porteria a portero y admin, y lo bloquea para socio', async () => {
@@ -230,5 +239,17 @@ describe('Router Auth & RBAC Guard (funcional)', () => {
     await socioRouter.isReady()
     expect(socioRouter.currentRoute.value.name).toBe('socio-dashboard')
     expect(socioRouter.currentRoute.value.query.denied).toBe('1')
+  })
+
+  it('permite /pagar y /pagar/:dni sin iniciar sesión (link público para padres/tutores)', async () => {
+    mockAuth.currentUser = null
+    const publicRouter = buildTestRouter()
+    await publicRouter.push('/pagar')
+    await publicRouter.isReady()
+    expect(publicRouter.currentRoute.value.name).toBe('pago-publico')
+
+    await publicRouter.push('/pagar/48123456')
+    expect(publicRouter.currentRoute.value.name).toBe('pago-publico-dni')
+    expect(publicRouter.currentRoute.value.params.dni).toBe('48123456')
   })
 })

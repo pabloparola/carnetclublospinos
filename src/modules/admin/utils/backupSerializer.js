@@ -37,6 +37,18 @@ export const BACKUP_COLLECTIONS = Object.freeze([
     label: 'Comprobantes de Pago',
     description: 'Recibos emitidos con código QR único de verificación y estado vigente/anulado.'
   },
+  {
+    name: 'pagos_intentos',
+    label: 'Intentos de Pago Online',
+    description: 'Registro de intentos de pago iniciados por Mercado Pago (solo agrega faltantes).',
+    createOnly: true
+  },
+  {
+    name: 'pagos_mp_procesados',
+    label: 'Pagos MP Procesados',
+    description: 'Registro inmutable de paymentId acreditados por webhook para idempotencia (solo agrega faltantes).',
+    createOnly: true
+  },
   { name: 'asistencias', label: 'Asistencias', description: 'Registros de asistencia por deporte, categoría y fecha.' },
   { name: 'mail_templates', label: 'Plantillas de Mail', description: 'Plantillas editables de correos del sistema.' },
   { name: 'actividades', label: 'Actividades', description: 'Catálogo de actividades configuradas en Firestore.' }
@@ -46,7 +58,7 @@ export const BACKUP_COLLECTIONS = Object.freeze([
  * Colecciones declaradas en firestore.rules que se excluyen explícitamente del backup
  * por ser colas efímeras/operativas (no estado maestro del club).
  */
-export const BACKUP_EXCLUDED_COLLECTIONS = Object.freeze(['mail'])
+export const BACKUP_EXCLUDED_COLLECTIONS = Object.freeze(['mail', 'config_secretos'])
 
 export const ALLOWED_COLLECTION_MAP = Object.freeze(
   BACKUP_COLLECTIONS.reduce((acc, col) => {

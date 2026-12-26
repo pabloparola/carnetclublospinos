@@ -149,6 +149,23 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Intentos de pago online Mercado Pago (escritura operativa solo desde servidor Admin SDK)
+    match /pagos_intentos/{intentoId} {
+      allow read: if isSignedIn() && (
+        resource.data.socioUid == request.auth.uid
+        || hasAnyRole(['admin', 'administrativo', 'cajero'])
+      );
+      allow create: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    // Registro inmutable de paymentId procesados de Mercado Pago (idempotencia webhook)
+    match /pagos_mp_procesados/{paymentId} {
+      allow read: if hasAnyRole(['admin', 'cajero']);
+      allow create: if isAdmin();
+      allow update, delete: if false;
+    }
+
     match /asistencias/{asistenciaId} {
       allow read: if hasAnyRole(['admin', 'administrativo', 'manager']);
       allow write: if hasAnyRole(['admin', 'manager']);
@@ -162,6 +179,11 @@ service cloud.firestore {
     match /mail_templates/{templateId} {
       allow read: if true;
       allow write: if isAdminOrStaff();
+    }
+
+    // Credenciales privadas de integraciones (Mercado Pago y Mail SMTP) — solo servidor Admin SDK
+    match /config_secretos/{secretId} {
+      allow read, write: if false;
     }
   }
 }

@@ -2,7 +2,7 @@
 import { computed, ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import QrcodeVue from 'qrcode.vue'
-import { ClipboardCheck, LogOut, Moon, QrCode, ShieldCheck, Sun, Wallet } from 'lucide-vue-next'
+import { ClipboardCheck, CreditCard, Link2, LogOut, MessageCircle, Moon, QrCode, ShieldCheck, Sun, Wallet } from 'lucide-vue-next'
 import { onAuthStateChanged, sendEmailVerification, signOut } from 'firebase/auth'
 import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage'
 import { auth, storage } from '@/firebase'
@@ -14,6 +14,10 @@ import {
   buildDynamicCarnetQr,
   getSecondsUntilNextQrRotation
 } from '../utils/carnetQr'
+import {
+  buildPublicPagoUrl,
+  buildWhatsAppPagoLink
+} from '@/modules/pagos/services/PagoOnlineService'
 import { useTheme } from '@/composables/useTheme'
 import { PERMISSIONS } from '@/services/auth/permissions'
 import { useUserAccess } from '@/stores/user/useUserAccess'
@@ -40,6 +44,7 @@ const cameraError = ref('')
 const videoEl = ref(null)
 const nowMs = ref(Date.now())
 const isOfflineSnapshot = ref(false)
+const pagoLinkCopied = ref(false)
 let mediaStream = null
 let qrTimer = null
 
@@ -98,6 +103,28 @@ const hasPendingPhoto = computed(() =>
 const deudaSummary = computed(() =>
   evaluarEstadoDeudaSocio(socio.value, cuotasSocio.value, tarifasMap.value)
 )
+const publicPagoPath = computed(() =>
+  socio.value?.dni ? `/pagar/${encodeURIComponent(String(socio.value.dni).replace(/\D+/g, ''))}` : '/pagar'
+)
+const whatsAppPagoUrl = computed(() =>
+  socio.value?.dni ? buildWhatsAppPagoLink(socio.value, deudaSummary.value.totalAdeudado) : ''
+)
+
+async function onCopiarLinkPago() {
+  if (!socio.value?.dni) return
+  const url = buildPublicPagoUrl(socio.value.dni)
+  try {
+    if (navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url)
+    }
+    pagoLinkCopied.value = true
+    setTimeout(() => {
+      pagoLinkCopied.value = false
+    }, 2500)
+  } catch {
+    // noop
+  }
+}
 
 function buildPhotoPath(uid) {
   return `socios/${uid}/foto-${Date.now()}.jpg`
@@ -571,8 +598,37 @@ onBeforeUnmount(() => {
             </span>
           </div>
           <p v-if="deudaSummary.tieneDeudaExigible" class="dashboard-deuda-sub">
-            Acercate a Tesorería / Caja para regularizar tus cuotas atrasadas.
+            Acercate a Tesorería / Caja o aboná tus cuotas online con Mercado Pago.
           </p>
+          <div v-if="socio?.dni" class="dashboard-deuda-actions">
+            <RouterLink
+              :to="publicPagoPath"
+              data-testid="btn-ir-pagar-mp"
+              class="dashboard-mp-btn"
+              style="text-decoration: none;"
+            >
+              <CreditCard :size="15" />
+              <span>Pagar con Mercado Pago</span>
+            </RouterLink>
+            <a
+              :href="whatsAppPagoUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="dashboard-share-btn"
+              style="text-decoration: none;"
+            >
+              <MessageCircle :size="15" />
+              <span>Enviar link por WhatsApp</span>
+            </a>
+            <button
+              type="button"
+              class="dashboard-share-btn"
+              @click="onCopiarLinkPago"
+            >
+              <Link2 :size="15" />
+              <span>{{ pagoLinkCopied ? 'Link copiado' : 'Copiar link' }}</span>
+            </button>
+          </div>
         </div>
 
         <div class="dashboard-side">
@@ -1194,6 +1250,50 @@ onBeforeUnmount(() => {
   font-family: 'Inter', system-ui, sans-serif;
   font-size: 0.8rem;
   color: var(--destructive);
+}
+.dashboard-deuda-actions {
+  margin-top: 0.85rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.dashboard-mp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.9rem;
+  border-radius: 0.6rem;
+  background-color: #0284c7;
+  color: #ffffff;
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dashboard-mp-btn:hover {
+  background-color: #0369a1;
+}
+
+.dashboard-share-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.48rem 0.8rem;
+  border-radius: 0.6rem;
+  border: 1px solid var(--border);
+  background-color: var(--card);
+  color: var(--foreground);
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dashboard-share-btn:hover {
+  background-color: var(--background);
 }
 </style>
 

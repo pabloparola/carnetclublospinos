@@ -22,6 +22,8 @@ import {
   FileText,
   Mail,
   MessageCircle,
+  Link2,
+  KeyRound,
   SlidersHorizontal,
   Layers,
   UsersRound,
@@ -34,6 +36,10 @@ import { SocioService } from '@/modules/carnet/services/SocioService'
 import { MailService } from '@/services/mail/MailService'
 import { TarifaService } from '../services/TarifaService'
 import { CuotaService } from '../services/CuotaService'
+import {
+  buildPublicPagoUrl,
+  buildWhatsAppPagoLink
+} from '@/modules/pagos/services/PagoOnlineService'
 import {
   MESES_NOMBRES,
   METODOS_PAGO,
@@ -270,6 +276,25 @@ const selectedSocioTitularGrupo = computed(() => {
   if (!selectedSocio.value || !esIntegranteAsociadoGrupo(selectedSocio.value)) return null
   return sociosById.value.get(selectedSocio.value.grupoFamiliarTitularId) || null
 })
+
+const selectedSocioWhatsAppPagoUrl = computed(() =>
+  selectedSocio.value?.dni
+    ? buildWhatsAppPagoLink(selectedSocio.value, selectedDeuda.value.totalAdeudado)
+    : ''
+)
+
+async function onCopiarLinkPagoSocio() {
+  if (!selectedSocio.value?.dni) return
+  const url = buildPublicPagoUrl(selectedSocio.value.dni)
+  try {
+    if (navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url)
+    }
+    successMessage.value = `Link permanente de pago copiado: ${url}`
+  } catch {
+    successMessage.value = `Link permanente de pago: ${url}`
+  }
+}
 
 const selectedGrupoCuotaPreview = computed(() => {
   if (!selectedSocio.value || !esTitularGrupoFamiliar(selectedSocio.value)) return null
@@ -808,6 +833,14 @@ onMounted(async () => {
             Socios
           </RouterLink>
           <RouterLink
+            v-if="can(PERMISSIONS.INTEGRACIONES_MANAGE)"
+            to="/admin/integraciones"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-sm font-semibold text-sky-900 hover:bg-sky-100"
+          >
+            <KeyRound class="h-4 w-4" />
+            Integraciones
+          </RouterLink>
+          <RouterLink
             to="/dashboard"
             class="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
@@ -965,7 +998,7 @@ onMounted(async () => {
                   N° {{ selectedSocio.codigo || 'Sin asignar' }} • DNI {{ selectedSocio.dni }} • {{ selectedSocio.actividadId }}
                 </p>
               </div>
-              <div class="text-right">
+              <div class="flex flex-col items-end gap-2">
                 <span
                   class="inline-block rounded-full px-3 py-1 text-xs font-semibold"
                   :class="{
@@ -987,6 +1020,26 @@ onMounted(async () => {
                             : 'En mora (3+ meses de atraso)'
                   }}
                 </span>
+                <div v-if="selectedSocio.dni" class="flex flex-wrap justify-end gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="btn-caja-copiar-link-pago"
+                    class="inline-flex items-center gap-1 rounded-lg border border-sky-300 bg-sky-50 px-2.5 py-1 text-[11px] font-semibold text-sky-900 hover:bg-sky-100"
+                    @click="onCopiarLinkPagoSocio"
+                  >
+                    <Link2 class="h-3.5 w-3.5" />
+                    Copiar link pago
+                  </button>
+                  <a
+                    :href="selectedSocioWhatsAppPagoUrl"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-100"
+                  >
+                    <MessageCircle class="h-3.5 w-3.5" />
+                    WhatsApp pago
+                  </a>
+                </div>
               </div>
             </div>
 
@@ -1653,7 +1706,7 @@ onMounted(async () => {
         </div>
 
         <!-- Totales por método de pago -->
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div class="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5">
             <p class="text-[11px] font-semibold uppercase tracking-wide text-emerald-800">
               Total Imputado

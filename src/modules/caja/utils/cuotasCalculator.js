@@ -97,6 +97,11 @@ export const METODOS_COBRO = Object.freeze({
     id: 'TARJETA_CREDITO',
     label: 'Tarjeta de Crédito (-10%)',
     descuentoPorcentaje: 10
+  },
+  MERCADO_PAGO: {
+    id: 'MERCADO_PAGO',
+    label: 'Mercado Pago (Online)',
+    descuentoPorcentaje: 0
   }
 })
 
@@ -819,7 +824,8 @@ export function buildResumenPlanillaImputada(cuotas = [], filtros = {}, anulacio
   const porMetodoMap = new Map([
     ['EFECTIVO', { id: 'EFECTIVO', label: METODOS_COBRO.EFECTIVO.label, cantidad: 0, total: 0 }],
     ['TRANSFERENCIA', { id: 'TRANSFERENCIA', label: METODOS_COBRO.TRANSFERENCIA.label, cantidad: 0, total: 0 }],
-    ['TARJETA_CREDITO', { id: 'TARJETA_CREDITO', label: METODOS_COBRO.TARJETA_CREDITO.label, cantidad: 0, total: 0 }]
+    ['TARJETA_CREDITO', { id: 'TARJETA_CREDITO', label: METODOS_COBRO.TARJETA_CREDITO.label, cantidad: 0, total: 0 }],
+    ['MERCADO_PAGO', { id: 'MERCADO_PAGO', label: METODOS_COBRO.MERCADO_PAGO.label, cantidad: 0, total: 0 }]
   ])
 
   let totalCantidad = 0

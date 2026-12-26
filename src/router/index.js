@@ -11,11 +11,13 @@ import AdminMailTemplates from '@/modules/admin/views/AdminMailTemplates.vue'
 import AdminSocios from '@/modules/admin/views/AdminSocios.vue'
 import AdminUsuarios from '@/modules/admin/views/AdminUsuarios.vue'
 import AdminBackup from '@/modules/admin/views/AdminBackup.vue'
+import AdminIntegraciones from '@/modules/admin/views/AdminIntegraciones.vue'
 import AdminGruposFamiliares from '@/modules/admin/views/AdminGruposFamiliares.vue'
 import ManagerDashboard from '@/modules/manager/views/ManagerDashboard.vue'
 import CajaDashboard from '@/modules/caja/views/CajaDashboard.vue'
 import VerificarComprobante from '@/modules/caja/views/VerificarComprobante.vue'
 import PorteriaDashboard from '@/modules/porteria/views/PorteriaDashboard.vue'
+import PagoPublico from '@/modules/pagos/views/PagoPublico.vue'
 
 export async function getAuthenticatedUser() {
   if (typeof auth?.authStateReady === 'function') {
@@ -54,6 +56,16 @@ export const routes = [
     component: IngresoSocio
   },
   {
+    path: '/pagar',
+    name: 'pago-publico',
+    component: PagoPublico
+  },
+  {
+    path: '/pagar/:dni',
+    name: 'pago-publico-dni',
+    component: PagoPublico
+  },
+  {
     path: '/dashboard',
     name: 'socio-dashboard',
     component: SocioDashboard,
@@ -82,6 +94,12 @@ export const routes = [
     name: 'admin-backup',
     component: AdminBackup,
     meta: { requiresAuth: true, requiredPermission: PERMISSIONS.BACKUP_MANAGE }
+  },
+  {
+    path: '/admin/integraciones',
+    name: 'admin-integraciones',
+    component: AdminIntegraciones,
+    meta: { requiresAuth: true, requiredPermission: PERMISSIONS.INTEGRACIONES_MANAGE }
   },
   {
     path: '/admin/grupos-familiares',
